@@ -304,6 +304,23 @@ GET https://eleven-eleven-feed.mohamedkamil2000.workers.dev/agent?symbol=BTC/USD
 
 Honesty carries over: gaps are listed, not filled, and `fresh: false` plus the age says when the newest price is old (a closed market, for example).
 
+
+### MCP server
+
+The same thing, as a [Model Context Protocol](https://modelcontextprotocol.io) server, so an AI app (Claude, Cursor, any MCP client) can read the charts by itself:
+
+```json
+{ "mcpServers": { "eleven-eleven": { "url": "https://eleven-eleven-feed.mohamedkamil2000.workers.dev/mcp" } } }
+```
+
+| Tool | Returns |
+|---|---|
+| `list_symbols` | The 16 markets, with kind and whether they trade all week |
+| `read_chart` | The `/agent` answer: `symbol`, optional `timeframe`, `candles`, `since` |
+| `get_headlines` | Recent headlines with publisher times, to pass back as `since` |
+
+`feed/src/mcp.ts` is about 110 lines with no dependencies: Streamable HTTP, no session, read only. Each tool calls the same function as `/agent`, so there is still one implementation.
+
 ## 14. The relay: prices, symbols and news
 
 `feed/src/worker.ts`, a Cloudflare Worker with one Durable Object.

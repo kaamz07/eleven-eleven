@@ -4,12 +4,14 @@
 //
 //   GET /history?symbol=BTC/USD&before=<ms>&count=<n>   one-minute candles, oldest first
 //   GET /live   (WebSocket)  send {"action":"subscribe","symbol":"BTC/USD"}
+//   POST /mcp                the same, as an MCP server for AI clients (see mcp.ts)
 //   GET /symbols             the markets on offer
 //   GET /health              what the relay is doing right now
 //   GET /news?symbol=BTC/USD headlines from the last two days (Context.dev News Search)
 //   GET /agent?symbol=BTC/USD&timeframe=1m&candles=120   the chart as data, for software and AI agents (see agent.ts)
 
 import { agent } from './agent.ts';
+import { mcp } from './mcp.ts';
 
 interface Env {
   TWELVE_DATA_API_KEY: string;
@@ -38,7 +40,7 @@ const CATALOGUE: { symbol: string; name: string; kind: Kind; always: boolean }[]
   { symbol: 'QQQ', name: 'Nasdaq 100 ETF', kind: 'etf', always: false },
 ];
 const SYMBOLS = CATALOGUE.map((c) => c.symbol);
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Authorization' };
 
 function json(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -222,15 +224,27 @@ export default {
   async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    const ask = async (path: string) => (await (path.startsWith('/news') ? news : history)(new URL(path, url), env, ctx)).json();
+    const chart = (q: URL) => agent(q, {
+      candles: (symbol, count) => ask(`/history?symbol=${encodeURIComponent(symbol)}&count=${count}`) as Promise<{ candles?: never[]; error?: string }>,
+      headlines: async (symbol) => ((await ask(`/news?symbol=${encodeURIComponent(symbol)}`)) as { items?: never[] }).items ?? [],
+    });
+    if (url.pathname === '/mcp') {
+      if (req.method !== 'POST') return json({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'This is an MCP server. POST JSON-RPC messages here.' } }, 405, { Allow: 'POST, OPTIONS' });
+      let body: unknown;
+      try { body = await req.json(); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
+      const r = await mcp(body, {
+        chart: (params) => { const q = new URL('/agent', url); for (const k in params) q.searchParams.set(k, params[k]!); return chart(q); },
+        symbols: () => CATALOGUE,
+        headlines: (symbol) => ask(`/news?symbol=${encodeURIComponent(symbol)}`),
+      });
+      return r.body === undefined ? new Response(null, { status: 202, headers: CORS }) : json(r.body, r.status);
+    }
     if (req.method !== 'GET') return json({ error: 'Only GET is supported' }, 405);
     if (url.pathname === '/history') return history(url, env, ctx);
     if (url.pathname === '/news') return news(url, env, ctx);
     if (url.pathname === '/agent') {
-      const ask = async (path: string) => (await (path.startsWith('/news') ? news : history)(new URL(path, url), env, ctx)).json();
-      const r = await agent(url, {
-        candles: (symbol, count) => ask(`/history?symbol=${encodeURIComponent(symbol)}&count=${count}`) as Promise<{ candles?: never[]; error?: string }>,
-        headlines: async (symbol) => ((await ask(`/news?symbol=${encodeURIComponent(symbol)}`)) as { items?: never[] }).items ?? [],
-      });
+      const r = await chart(url);
       if (url.searchParams.get('format') === 'text' && r.text) return new Response(r.text + '\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...CORS } });
       return json(r.body, r.status, { 'Cache-Control': 'public, max-age=3' });
     }
@@ -239,7 +253,7 @@ export default {
     }
     if (url.pathname === '/symbols') return json({ symbols: CATALOGUE }, 200, { 'Cache-Control': 'public, max-age=300' });
     if (url.pathname === '/') {
-      return json({ name: 'eleven-eleven-feed', symbols: CATALOGUE, routes: ['/symbols', '/history', '/live', '/health', '/news', '/agent'] });
+      return json({ name: 'eleven-eleven-feed', symbols: CATALOGUE, routes: ['/symbols', '/history', '/live', '/health', '/news', '/agent', '/mcp'] });
     }
     return json({ error: 'Not found' }, 404);
   },

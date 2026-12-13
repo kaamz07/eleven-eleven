@@ -593,3 +593,34 @@ test('the agent endpoint runs the same core on a server', async () => {
   assert.equal((await agent(new URL('https://x/agent?timeframe=2m'), src)).status, 400);
   assert.equal((await agent(new URL('https://x/agent'), { ...src, candles: async () => ({ error: 'Unknown symbol. Use one of: A' }) })).status, 400);
 });
+
+test('the MCP server lists its tools and answers calls through the same sources', async () => {
+  const { mcp, TOOLS } = await import('../feed/src/mcp.ts');
+  const asked: Record<string, string>[] = [];
+  const src = {
+    chart: async (p: Record<string, string>) => { asked.push(p); return p.symbol === 'NOPE' ? { status: 400, body: { error: 'Unknown symbol' } } : { status: 200, body: { symbol: p.symbol, summary: 'ok' } }; },
+    symbols: () => [{ symbol: 'BTC/USD' }],
+    headlines: async () => ({ items: [] }),
+  };
+  const rpc = async (method: string, params?: unknown, id: unknown = 1) => (await mcp({ jsonrpc: '2.0', id, method, params }, src)).body as any;
+
+  const init = await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '0' } });
+  assert.equal(init.result.protocolVersion, '2025-03-26');
+  assert.ok(init.result.capabilities.tools);
+  assert.deepEqual((await mcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, src)), { status: 202 });
+
+  const list = await rpc('tools/list');
+  assert.deepEqual(list.result.tools.map((t: any) => t.name), TOOLS.map((t) => t.name));
+
+  const read = await rpc('tools/call', { name: 'read_chart', arguments: { symbol: 'BTC/USD', timeframe: '5m', candles: 48 } });
+  assert.deepEqual(asked[0], { symbol: 'BTC/USD', timeframe: '5m', candles: '48' });
+  assert.equal(JSON.parse(read.result.content[0].text).summary, 'ok');
+  assert.equal(read.result.isError, undefined);
+
+  assert.equal((await rpc('tools/call', { name: 'read_chart', arguments: { symbol: 'NOPE' } })).result.isError, true);
+  assert.equal((await rpc('tools/call', { name: 'read_chart', arguments: {} })).result.isError, true);
+  assert.equal((await rpc('tools/call', { name: 'nope' })).error.code, -32602);
+  assert.equal((await rpc('nope')).error.code, -32601);
+  const batch = (await mcp([{ jsonrpc: '2.0', id: 1, method: 'ping' }, { jsonrpc: '2.0', method: 'notifications/initialized' }], src)).body as any[];
+  assert.equal(batch.length, 1);
+});

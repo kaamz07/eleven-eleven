@@ -3,65 +3,74 @@
 <style>
 @page { size: 1280px 720px; margin: 0; }
 * { box-sizing: border-box; margin: 0; }
-:root { --bg:#fbfaf6; --ink:#1f2530; --mute:#6b7280; --line:#e4e1d8; --amber:#f0a81e; --amber-d:#b97a06; --card:#fff; --slate:#8b93a3; --green:#0f9d63; --red:#d6455d; --blue:#3f7fe0; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-body { font: 19px/1.45 Inter, "Helvetica Neue", Arial, sans-serif; color: var(--ink); background: #ddd; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.s { position: relative; width: 1280px; height: 720px; padding: 56px 72px 60px; background: var(--bg); overflow: hidden; page-break-after: always; break-after: page; display: flex; flex-direction: column; }
-.s::after { content: "Eleven Eleven · How it works"; position: absolute; left: 72px; bottom: 24px; font-size: 12px; color: var(--mute); letter-spacing: .04em; }
-.s .n { position: absolute; right: 72px; bottom: 24px; font-size: 12px; color: var(--mute); }
-.k { font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--amber-d); margin-bottom: 10px; }
-h1 { font-size: 40px; line-height: 1.12; letter-spacing: -.02em; font-weight: 750; margin-bottom: 12px; }
-.lead { font-size: 21px; color: var(--mute); max-width: 960px; margin-bottom: 26px; }
-.body { flex: 1; display: flex; gap: 36px; min-height: 0; }
+:root { --bg:#fff; --ink:#1d1d1f; --mute:#6e6e73; --line:#d2d2d7; --soft:#f5f5f7; --amber:#f0a81e; --amber-d:#bf5a00; --card:#f5f5f7; --slate:#86868b; --green:#0f9d63; --red:#d6455d; --blue:#0071e3; --mono: "SF Mono", ui-monospace, Menlo, "DejaVu Sans Mono", Consolas, monospace; }
+body { font: 400 19px/1.47 "SF Pro Text", -apple-system, Inter, "Helvetica Neue", Arial, sans-serif; color: var(--ink); background: #e8e8ed; -webkit-print-color-adjust: exact; print-color-adjust: exact; -webkit-font-smoothing: antialiased; font-feature-settings: "ss01", "cv11"; }
+.s { position: relative; width: 1280px; height: 720px; padding: 64px 88px 64px; background: var(--bg); overflow: hidden; page-break-after: always; break-after: page; display: flex; flex-direction: column; }
+.s::after { content: "Eleven Eleven"; position: absolute; left: 88px; bottom: 28px; font-size: 12px; color: var(--slate); letter-spacing: -.01em; }
+.s .n { position: absolute; right: 88px; bottom: 28px; font-size: 12px; color: var(--slate); font-variant-numeric: tabular-nums; }
+.k { font-size: 17px; font-weight: 600; letter-spacing: -.01em; color: var(--amber-d); margin-bottom: 8px; }
+h1 { font-size: 52px; line-height: 1.06; letter-spacing: -.035em; font-weight: 650; margin-bottom: 14px; }
+.lead { font-size: 23px; line-height: 1.38; letter-spacing: -.012em; color: var(--mute); max-width: 940px; margin-bottom: 30px; }
+.body { flex: 1; display: flex; gap: 48px; min-height: 0; align-items: center; padding: 14px 0 28px; }
+.body > .col > pre:first-child, .body > .col > table:first-child { margin-top: 0; }
 .col { flex: 1; min-width: 0; }
-ul { padding-left: 20px; } li { margin-bottom: 9px; } li::marker { color: var(--amber); }
-b { font-weight: 680; }
-code, pre { font-family: var(--mono); font-size: 14.5px; }
-code { background: #f1eee4; padding: 1px 6px; border-radius: 5px; }
-pre { background: #1c2029; color: #e8ebef; padding: 18px 20px; border-radius: 12px; line-height: 1.5; white-space: pre; overflow: hidden; }
-pre i { color: #8b93a3; font-style: normal; } pre em { color: #f5c04f; font-style: normal; } pre u { color: #7fd1a8; text-decoration: none; }
-table { width: 100%; border-collapse: collapse; font-size: 16.5px; }
-th { text-align: left; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); font-weight: 650; padding: 0 12px 8px 0; border-bottom: 1px solid var(--line); }
-td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-.box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-.box h3 { font-size: 16px; margin-bottom: 4px; } .box p { font-size: 14.5px; color: var(--mute); line-height: 1.4; }
-.box.a { border-color: var(--amber); box-shadow: inset 4px 0 0 var(--amber); }
+ul { padding-left: 0; list-style: none; } li { margin-bottom: 13px; padding-left: 22px; position: relative; letter-spacing: -.008em; } li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+b { font-weight: 600; }
+code, pre { font-family: var(--mono); font-size: 14px; }
+code { background: var(--soft); padding: 2px 7px; border-radius: 6px; color: #1d1d1f; }
+pre { background: #1d1d1f; color: #f5f5f7; padding: 24px 26px; border-radius: 20px; line-height: 1.55; white-space: pre; overflow: hidden; }
+pre i { color: #86868b; font-style: normal; } pre em { color: #ffb340; font-style: normal; } pre u { color: #6ee7a8; text-decoration: none; }
+table { width: 100%; border-collapse: collapse; font-size: 16.5px; letter-spacing: -.008em; }
+th { text-align: left; font-size: 13px; color: var(--slate); font-weight: 500; padding: 0 12px 10px 0; border-bottom: 1px solid var(--line); }
+td { padding: 11px 12px 11px 0; border-bottom: 1px solid #e8e8ed; vertical-align: top; }
+.box { background: var(--card); border-radius: 20px; padding: 20px 22px; }
+.box h3 { font-size: 18px; font-weight: 600; letter-spacing: -.015em; margin-bottom: 5px; } .box p { font-size: 15px; color: var(--mute); line-height: 1.42; }
+.box.a { background: #1d1d1f; } .box.a h3 { color: #fff; } .box.a p { color: #a1a1a6; } .box.a code { background: #2c2c2e; color: #f5f5f7; }
+.box code { background: #e8e8ed; }
 .row { display: flex; align-items: stretch; gap: 0; } .row .box { flex: 1; }
 .arr { flex: 0 0 84px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--slate); font-size: 22px; } .arr small { display: block; font: 11px var(--mono); color: var(--mute); text-align: center; }
-.down { text-align: center; color: var(--slate); font-size: 20px; line-height: 1; padding: 6px 0; } .down small { font: 12px var(--mono); color: var(--mute); margin-left: 8px; }
-.tag { white-space: nowrap; display: inline-block; font: 600 12.5px var(--mono); padding: 2px 8px; border-radius: 6px; background: #f1eee4; }
-.tag.g { background: #e2f4ea; color: #0b7a4c; } .tag.r { background: #fbe5e9; color: #b3334a; } .tag.y { background: #fdf0cf; color: #8a5a00; } .tag.b { background: #e3edfc; color: #2b5fb3; }
-.big { font-size: 54px; font-weight: 760; letter-spacing: -.03em; line-height: 1; } .big + p { font-size: 14px; color: var(--mute); margin-top: 6px; }
+.down { text-align: center; color: var(--slate); font-size: 20px; line-height: 1; padding: 8px 0; } .down small { font: 12px var(--mono); color: var(--mute); margin-left: 8px; }
+.tag { white-space: nowrap; display: inline-block; font: 500 12.5px var(--mono); padding: 3px 10px; border-radius: 980px; background: var(--soft); }
+.tag.g { background: #e3f6ec; color: #0b7a4c; } .tag.r { background: #fde8ec; color: #b3334a; } .tag.y { background: #fff3d6; color: #8a5a00; } .tag.b { background: #e5f0fd; color: #0058b9; }
+.big { font-size: 56px; font-weight: 650; letter-spacing: -.045em; line-height: 1; } .big + p { font-size: 15px; color: var(--mute); margin-top: 8px; line-height: 1.35; }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-.cover { background: #14171d; color: #eef0f3; justify-content: center; } .cover::after { color: #6b7280; }
-.cover h1 { font-size: 76px; margin-bottom: 18px; } .cover .lead { color: #a4abb8; font-size: 25px; max-width: 820px; } .cover .k { color: var(--amber); }
-.cover .links { margin-top: 26px; font: 15px var(--mono); color: #a4abb8; line-height: 1.9; } .cover .links b { color: var(--amber); font-weight: 500; }
-.shot { border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 12px 40px rgba(20,23,29,.12); width: 100%; display: block; }
-.steps { counter-reset: st; display: grid; gap: 9px; } .steps div { counter-increment: st; display: grid; grid-template-columns: 34px 1fr; align-items: start; font-size: 17px; }
-.steps div::before { content: counter(st); width: 24px; height: 24px; border-radius: 50%; background: var(--amber); color: #14171d; font: 700 13px/24px Inter, Arial; text-align: center; margin-top: 1px; }
+.cover { background: #000; color: #f5f5f7; justify-content: center; align-items: center; text-align: center; } .cover::after { display: none; }
+.cover h1 { font-size: 104px; font-weight: 650; letter-spacing: -.05em; margin-bottom: 20px; color: #f5f5f7; }
+.cover .lead { color: #a1a1a6; font-size: 28px; max-width: 760px; margin: 0 auto; } .cover .k { color: var(--amber); font-size: 19px; margin-bottom: 18px; }
+.cover .links { position: absolute; bottom: 44px; left: 0; right: 0; font-size: 14px; color: #86868b; display: flex; justify-content: center; gap: 36px; } .cover .links b { color: #f5f5f7; font-weight: 500; margin-right: 8px; }
+.stmt { justify-content: center; align-items: center; text-align: center; background: var(--soft); } .stmt h1 { font-size: 72px; max-width: 1000px; letter-spacing: -.045em; } .stmt .lead { margin: 6px auto 0; max-width: 780px; font-size: 25px; } .stmt h1 span { color: var(--slate); }
+.shot { border-radius: 18px; box-shadow: 0 30px 80px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.06); width: 100%; display: block; }
+.steps { counter-reset: st; display: grid; gap: 13px; } .steps div { counter-increment: st; display: grid; grid-template-columns: 40px 1fr; align-items: start; font-size: 17.5px; letter-spacing: -.008em; }
+.steps div::before { content: counter(st); width: 26px; height: 26px; border-radius: 50%; background: #1d1d1f; color: #fff; font: 600 13px/26px Inter, Arial; text-align: center; margin-top: 1px; }
 svg text { font-family: Inter, Arial, sans-serif; }
-@media screen { .s { margin: 20px auto; box-shadow: 0 4px 30px rgba(0,0,0,.2); } }
+@media screen { .s { margin: 24px auto; border-radius: 6px; box-shadow: 0 10px 40px rgba(0,0,0,.12); } }
 </style></head><body>
 
 <section class="s cover">
-  <div class="k">Twelve Data hackathon · developer guide</div>
-  <h1>How Eleven Eleven works</h1>
-  <p class="lead">A real-time price chart written from scratch. This deck follows one price from Twelve Data to a pixel on the screen.</p>
-  <div class="links"><b>Demo</b>&nbsp;&nbsp; eleven-eleven-tau.vercel.app<br><b>Code</b>&nbsp;&nbsp; github.com/kaamz07/eleven-eleven<br><b>Agents</b> eleven-eleven-feed.mohamedkamil2000.workers.dev/agent</div>
+  <div class="k">How it works</div>
+  <h1>Eleven Eleven</h1>
+  <p class="lead">A real-time price chart, written from scratch. For people and for AI agents.</p>
+  <div class="links"><span><b>Demo</b>eleven-eleven-tau.vercel.app</span><span><b>Code</b>github.com/kaamz07/eleven-eleven</span><span><b>Built for</b>Twelve Data hackathon</span></div>
 </section>
 
-<section class="s"><div class="k">At a glance</div><h1>What it is</h1>
-  <div class="body"><div class="col" style="flex:.9">
-    <div class="stats" style="grid-template-columns:1fr 1fr;margin-bottom:22px">
-      <div><div class="big">16.9 KB</div><p>gzipped. Budget was 30 KB.</p></div>
-      <div><div class="big">0</div><p>runtime dependencies. No framework, no chart library.</p></div>
-      <div><div class="big">58</div><p>tests, all in plain Node. No browser needed.</p></div>
-      <div><div class="big">200×</div><p>create and destroy with zero leftovers.</p></div>
-    </div>
-    <ul><li>Candles, line, area. Six timeframes. Pan, zoom, pinch, crosshair, keyboard.</li><li>History plus live prices, with a stated answer for every event.</li><li>Four indicators, worked out on the fly.</li><li>Readable by AI agents through one address.</li></ul>
-  </div><div class="col" style="flex:1.25"><img class="shot" src="demo.png" alt="The live demo with indicators on"></div></div><span class="n">2</span></section>
+<section class="s stmt"><h1>One price.<br><span>From Twelve Data to a pixel.</span></h1><p class="lead">This guide follows a single price through the whole system, and shows what happens when things go wrong on the way.</p></section>
 
-<section class="s"><div class="k">1 · The big picture</div><h1>Three separate parts</h1><p class="lead">The library never fetches anything. The page hands it data. A judge can plug in their own feed without touching our code.</p>
-  <div class="body" style="flex-direction:column;gap:14px">
+<section class="s"><div class="k">At a glance</div><h1>Small, and complete.</h1>
+  <div class="body" style="flex-direction:column;align-items:stretch;gap:30px;justify-content:center">
+    <div class="stats">
+      <div><div class="big">16.9 KB</div><p>gzipped. The budget was 30.</p></div>
+      <div><div class="big">0</div><p>dependencies. No framework, no chart library.</p></div>
+      <div><div class="big">59</div><p>tests, in plain Node. No browser needed.</p></div>
+      <div><div class="big">200×</div><p>create and destroy, zero leftovers.</p></div>
+    </div>
+    <div style="display:flex;gap:48px;align-items:center">
+      <ul style="flex:1;font-size:18px"><li>Candles, line, area. Six timeframes. Pan, zoom, pinch, crosshair, keyboard.</li><li>History plus live prices, with a stated answer for every event.</li><li>Four indicators, worked out on the fly.</li><li>16 markets: crypto, currencies, gold, stocks, funds.</li><li>Readable by AI agents: one web address, or MCP.</li></ul>
+      <div style="flex:1.05"><img class="shot" src="demo.png" alt="The live demo with indicators on"></div>
+    </div>
+  </div><span class="n">3</span></section>
+
+<section class="s"><div class="k">The big picture</div><h1>Three separate parts</h1><p class="lead">The library never fetches anything. The page hands it data. A judge can plug in their own feed without touching our code.</p>
+  <div class="body" style="flex-direction:column;gap:14px;align-items:stretch;justify-content:center">
     <div class="row">
       <div class="box"><h3>Twelve Data</h3><p>History (REST) and live prices (WebSocket)</p></div>
       <div class="arr">→</div>
@@ -75,13 +84,13 @@ svg text { font-family: Inter, Arial, sans-serif; }
       <div class="box"><h3>Context.dev</h3><p>News search, publisher timestamps</p></div>
       <div class="arr">↗</div>
       <div style="flex:1"></div>
-      <div class="arr">↘<small>/agent</small></div>
-      <div class="box"><h3>AI agent, or any program</h3><p>Gets the chart as JSON or one sentence.</p></div>
+      <div class="arr">↘<small>/agent<br>/mcp</small></div>
+      <div class="box"><h3>AI agent, or any program</h3><p>Gets the chart as JSON, one sentence, or over MCP.</p></div>
       <div class="arr"></div><div style="flex:1"></div>
     </div>
-  </div><span class="n">3</span></section>
+  </div><span class="n">4</span></section>
 
-<section class="s"><div class="k">2 · Architecture</div><h1>Three layers, one direction</h1>
+<section class="s"><div class="k">Architecture</div><h1>Three layers, one direction</h1>
   <div class="body"><div class="col" style="flex:1.15">
     <div class="box a"><h3>src/core <span class="tag y">pure logic · ~2,000 lines</span></h3><p>store · rules · timeframe · scale · state · since · indicators · read · describe · <b>scene</b><br>No DOM, no canvas, no timers, no <code>window</code>. Runs in plain Node.</p></div>
     <div class="down">↓<small>scene: a flat list of rect / line / path / text</small></div>
@@ -90,9 +99,9 @@ svg text { font-family: Inter, Arial, sans-serif; }
     <div class="box"><h3>src/web <span class="tag">~480 lines</span></h3><p>The only browser code: pointer, wheel, touch, keys, resize, "draw on the next frame if something changed".</p></div>
   </div><div class="col">
     <ul><li><b>The core decides what to draw.</b> The renderer only knows how.</li><li><b>How we keep it honest:</b> every core test runs with no fake page. If the core touched <code>document</code>, the tests would crash.</li><li><b>Proof it is portable:</b> the same core already runs on a server, behind <code>/agent</code>.</li><li><b>Flutter:</b> rewrite the two small layers; the core translates line for line.</li></ul>
-  </div></div><span class="n">4</span></section>
+  </div></div><span class="n">5</span></section>
 
-<section class="s"><div class="k">3 · Data flow</div><h1>The life of one price</h1>
+<section class="s"><div class="k">Data flow</div><h1>The life of one price</h1>
   <div class="body"><div class="col"><div class="steps">
     <div><span><b>Twelve Data</b> sends a price to the relay over its WebSocket.</span></div>
     <div><span><b>The relay</b> forwards it to every browser watching that symbol.</span></div>
@@ -105,9 +114,9 @@ svg text { font-family: Inter, Arial, sans-serif; }
     <div class="box a" style="margin-bottom:14px"><h3>Many events, one draw</h3><p>Ten prices before the next frame still cause a single redraw. That is the "no flicker" guarantee.</p></div>
     <div class="box" style="margin-bottom:14px"><h3>Idle means idle</h3><p>No timer and no loop. The chart draws only when data or the view changes.</p></div>
     <div class="box"><h3>No layout jumps</h3><p>The canvas fills its element. Live data never changes the element's size.</p></div>
-  </div></div><span class="n">5</span></section>
+  </div></div><span class="n">6</span></section>
 
-<section class="s"><div class="k">4 · Memory</div><h1>Where candles are kept</h1><p class="lead">Fixed-size number columns, set once. Memory use is a number decided up front, so it cannot leak.</p>
+<section class="s"><div class="k">Memory</div><h1>Where candles are kept</h1><p class="lead">Fixed-size number columns, set once. Memory use is a number decided up front, so it cannot leak.</p>
   <div class="body"><div class="col">
 <pre><i>// src/core/store.ts: one typed array per field</i>
 time   [ t0, t1, t2, … ]   <em>Float64Array(20000)</em>
@@ -116,9 +125,9 @@ high   [ …             ]
 low    [ …             ]
 close  [ …             ]
 volume [ …             ]</pre>
-  </div><div class="col"><ul><li><b>Never grows.</b> 20,000 candles by default, about 14 days of minutes.</li><li><b>When full</b>, the oldest candle is dropped for each new one, and counted.</li><li><b>No object per candle</b>, so live updates create no garbage.</li><li><b>Sorted by time</b>, so finding a candle is a binary search.</li><li><b>Drawing cost follows the screen</b>: only candles in view are touched.</li></ul></div></div><span class="n">6</span></section>
+  </div><div class="col"><ul><li><b>Never grows.</b> 20,000 candles by default, about 14 days of minutes.</li><li><b>When full</b>, the oldest candle is dropped for each new one, and counted.</li><li><b>No object per candle</b>, so live updates create no garbage.</li><li><b>Sorted by time</b>, so finding a candle is a binary search.</li><li><b>Drawing cost follows the screen</b>: only candles in view are touched.</li></ul></div></div><span class="n">7</span></section>
 
-<section class="s"><div class="k">5 · Correctness</div><h1>Every event gets a stated answer</h1>
+<section class="s"><div class="k">Correctness</div><h1>Every event gets a stated answer</h1>
   <div class="body"><div class="col" style="flex:1.5"><table>
     <tr><th>The event…</th><th>What happens</th><th>Outcome</th></tr>
     <tr><td>is not a real, positive number</td><td>Nothing</td><td><span class="tag r">ignored-invalid</span></td></tr>
@@ -131,9 +140,9 @@ volume [ …             ]</pre>
   </table></div><div class="col">
     <div class="box a" style="margin-bottom:14px"><h3>Only the newest price sets a close</h3><p>A late price can prove a candle went higher or lower. It cannot rewrite where the candle ended.</p></div>
     <div class="box"><h3>Both rules came from real bugs</h3><p>Found against the live feed, fixed, and locked in with tests. The demo's Stress tests panel replays each case on screen.</p></div>
-  </div></div><span class="n">7</span></section>
+  </div></div><span class="n">8</span></section>
 
-<section class="s"><div class="k">6 · Beyond TradingView, part one</div><h1>Honest gaps</h1><p class="lead">Missing minutes stay missing. The chart marks the hole and says why. It never invents candles or draws a line across it.</p>
+<section class="s"><div class="k">Beyond TradingView, part one</div><h1>Honest gaps</h1><p class="lead">Missing minutes stay missing. The chart marks the hole and says why. It never invents candles or draws a line across it.</p>
   <div class="body"><div class="col" style="flex:1.2">
     <svg viewBox="0 0 620 300" width="100%">
       <rect x="0" y="0" width="620" height="300" rx="12" fill="#fff" stroke="#e4e1d8"/>
@@ -149,9 +158,9 @@ volume [ …             ]</pre>
     <tr><td><b>no prices received</b></td><td>The feed was up but sent nothing</td></tr>
     <tr><td><b>missing in history</b></td><td>The hole was already in the loaded data</td></tr>
     <tr><td><b>market closed</b></td><td>Set by the page for symbols that shut overnight</td></tr>
-  </table><p style="font-size:15px;color:var(--mute);margin-top:14px">Research: complaints in four chart libraries; one request open since 2021.</p></div></div><span class="n">8</span></section>
+  </table><p style="font-size:15px;color:var(--mute);margin-top:14px">Research: complaints in four chart libraries; one request open since 2021.</p></div></div><span class="n">9</span></section>
 
-<section class="s"><div class="k">7 · Reliability</div><h1>What happens on a reconnect</h1>
+<section class="s"><div class="k">Reliability</div><h1>What happens on a reconnect</h1>
   <div class="body"><div class="col"><div class="steps">
     <div><span>The socket drops. The page tells the chart: <code>status: 'reconnecting'</code>. The chart remembers when.</span></div>
     <div><span>The chart keeps what it has. Nothing is cleared, nothing jumps.</span></div>
@@ -161,9 +170,9 @@ volume [ …             ]</pre>
   </div></div><div class="col" style="flex:.8">
     <div class="box a" style="margin-bottom:14px"><h3>One exception</h3><p>The candle still forming keeps its live close. The live price is newer than the server's snapshot.</p></div>
     <div class="box"><h3>In the relay</h3><p>One upstream connection for all browsers. Heartbeat every 10 s; 30 quiet seconds means dead; reconnect with back-off up to 15 s.</p></div>
-  </div></div><span class="n">9</span></section>
+  </div></div><span class="n">10</span></section>
 
-<section class="s"><div class="k">8 · Rendering</div><h1>From data to pixels</h1>
+<section class="s"><div class="k">Rendering</div><h1>From data to pixels</h1>
   <div class="body"><div class="col">
 <pre><i>// src/core/scale.ts: the two conversions</i>
 x = plotX + (time - view.from)
@@ -172,9 +181,9 @@ x = plotX + (time - view.from)
 y = plotY + (range.max - price)
           / (range.max - range.min) * plotH</pre>
     <ul style="margin-top:18px"><li><b>The view is two numbers:</b> <code>from</code> and <code>to</code>. Pan shifts both; zoom keeps the time under the pointer fixed.</li><li><b>Timeframes:</b> only minutes are stored. One function rolls them up to 5m, 15m, 1h, 4h, 1d.</li></ul>
-  </div><div class="col"><ul><li><b>Price scale</b> fits the high and low in view, with "nice" axis steps (1, 2, 2.5, 5).</li><li><b>Sharp lines:</b> canvas sized in device pixels, rectangles snapped to whole pixels.</li><li><b>Motion</b> (scale glide, new candle sliding in) is a few numbers eased by the web layer and passed in. The core stays a pure function. Off when the device asks for less motion.</li><li><b>Zoom limits:</b> a candle is never under 2 px or over 60 px wide.</li><li><b>Follows live</b> while the newest candle is in view; pan away and it stops.</li></ul></div></div><span class="n">10</span></section>
+  </div><div class="col"><ul><li><b>Price scale</b> fits the high and low in view, with "nice" axis steps (1, 2, 2.5, 5).</li><li><b>Sharp lines:</b> canvas sized in device pixels, rectangles snapped to whole pixels.</li><li><b>Motion</b> (scale glide, new candle sliding in) is a few numbers eased by the web layer and passed in. The core stays a pure function. Off when the device asks for less motion.</li><li><b>Zoom limits:</b> a candle is never under 2 px or over 60 px wide.</li><li><b>Follows live</b> while the newest candle is in view; pan away and it stops.</li></ul></div></div><span class="n">11</span></section>
 
-<section class="s"><div class="k">9 · Beyond TradingView, part two</div><h1>Since here</h1><p class="lead">Tap one candle or one news dot. See what happened from that moment until now, updating with every live price.</p>
+<section class="s"><div class="k">Beyond TradingView, part two</div><h1>Since here</h1><p class="lead">Tap one candle or one news dot. See what happened from that moment until now, updating with every live price.</p>
   <div class="body"><div class="col" style="flex:1.2">
     <svg viewBox="0 0 620 290" width="100%">
       <rect width="620" height="290" rx="12" fill="#fff" stroke="#e4e1d8"/>
@@ -184,9 +193,9 @@ y = plotY + (range.max - price)
       <rect x="250" y="190" width="200" height="74" rx="10" fill="#1c2029"/><text x="266" y="216" font-size="13" fill="#a4abb8">Since 09:40 · 52 min</text><text x="266" y="246" font-size="22" font-weight="700" fill="#4fd39a">+1.84%</text><text x="360" y="246" font-size="12" fill="#a4abb8">High · Low · Avg</text>
       <circle cx="230" cy="270" r="4" fill="#3f7fe0"/><text x="240" y="274" font-size="11" fill="#3f7fe0">headline</text>
     </svg>
-  </div><div class="col"><ul><li>Change, high, low, average, volume, candle count, and any gaps in the span.</li><li>One pass over the stored columns, re-run only when data changes.</li><li><b>News ties in:</b> headlines from Context.dev sit as dots on the time axis. Tap one to ask "what did the price do since this story?"</li><li>Research: eight Reddit threads ask for exactly this. Other tools need two placed points and do not update.</li></ul></div></div><span class="n">11</span></section>
+  </div><div class="col"><ul><li>Change, high, low, average, volume, candle count, and any gaps in the span.</li><li>One pass over the stored columns, re-run only when data changes.</li><li><b>News ties in:</b> headlines from Context.dev sit as dots on the time axis. Tap one to ask "what did the price do since this story?"</li><li>Research: eight Reddit threads ask for exactly this. Other tools need two placed points and do not update.</li></ul></div></div><span class="n">12</span></section>
 
-<section class="s"><div class="k">10 · Indicators</div><h1>Worked out on the fly</h1>
+<section class="s"><div class="k">Indicators</div><h1>Worked out on the fly</h1>
   <div class="body"><div class="col">
 <pre>chart.setOptions({ indicators: [
   { kind: <u>'sma'</u>, period: 20 },
@@ -195,9 +204,9 @@ y = plotY + (range.max - price)
   { kind: <u>'rsi'</u>, period: 14 },
 ] });</pre>
     <table style="margin-top:16px"><tr><td><b>SMA</b></td><td>Average of the last N closes</td></tr><tr><td><b>EMA</b></td><td>Average that weights recent closes more</td></tr><tr><td><b>Bollinger</b></td><td>Average ± 2 standard deviations</td></tr><tr><td><b>RSI</b></td><td>0 to 100, own strip, lines at 30 and 70</td></tr></table>
-  </div><div class="col"><ul><li><b>For the view only.</b> Each is computed for visible candles plus a short run-up. Nothing is stored, so nothing can fall out of sync with live prices.</li><li><b>Tested:</b> "view only" gives the same numbers as "everything".</li><li><b>Any timeframe</b>, because it reads the rolled-up candles.</li><li><b>Breaks at gaps</b>, like every other line.</li><li><b>Values under the crosshair</b>, and in the agent output.</li></ul></div></div><span class="n">12</span></section>
+  </div><div class="col"><ul><li><b>For the view only.</b> Each is computed for visible candles plus a short run-up. Nothing is stored, so nothing can fall out of sync with live prices.</li><li><b>Tested:</b> "view only" gives the same numbers as "everything".</li><li><b>Any timeframe</b>, because it reads the rolled-up candles.</li><li><b>Breaks at gaps</b>, like every other line.</li><li><b>Values under the crosshair</b>, and in the agent output.</li></ul></div></div><span class="n">13</span></section>
 
-<section class="s"><div class="k">11 · For AI agents</div><h1>The chart as data</h1><p class="lead">A picture is no use to a program. One address returns what a person would read off the chart.</p>
+<section class="s"><div class="k">For AI agents</div><h1>The chart as data</h1><p class="lead">A picture is no use to a program. One address returns what a person would read off the chart.</p>
   <div class="body"><div class="col" style="flex:1.25">
 <pre><em>GET</em> /agent?symbol=BTC/USD&timeframe=5m&candles=48
 
@@ -214,9 +223,27 @@ y = plotY + (range.max - price)
     "gaps": [] },
   <u>"headlines"</u>: [ { "title": "…", "source": "Mint" } ] }</pre>
   </div><div class="col"><div class="box a" style="margin-bottom:14px"><h3>Same brain, on a server</h3><p><code>feed/src/agent.ts</code> imports <code>src/core</code>: same store, same roll-up, same indicator maths, same sentence. The page and the agent cannot disagree.</p></div>
-  <ul style="font-size:17px"><li>In the page: <code>chart.read()</code> and <code>chart.describe()</code>.</li><li><code>format=text</code> returns just the sentence.</li><li><code>since=&lt;ms&gt;</code> adds "Since here" numbers.</li><li>Gaps are listed, never filled. Old prices are flagged with their age.</li></ul></div></div><span class="n">13</span></section>
+  <ul style="font-size:17px"><li>In the page: <code>chart.read()</code> and <code>chart.describe()</code>.</li><li><code>format=text</code> returns just the sentence.</li><li><code>since=&lt;ms&gt;</code> adds "Since here" numbers.</li><li>Gaps are listed, never filled. Old prices are flagged with their age.</li></ul></div></div><span class="n">14</span></section>
 
-<section class="s"><div class="k">12 · Server</div><h1>The relay</h1>
+<section class="s"><div class="k">For AI agents</div><h1>Plugs into AI apps with MCP</h1><p class="lead">MCP is the standard socket AI apps use to reach outside tools. Add one address and the assistant can read any of our charts by itself.</p>
+  <div class="body"><div class="col" style="flex:1.15">
+<pre><i>// Claude, Cursor, or any MCP client</i>
+{ <u>"mcpServers"</u>: {
+    <u>"eleven-eleven"</u>: {
+      "url": "https://eleven-eleven-feed
+              .mohamedkamil2000.workers.dev/mcp"
+    } } }
+
+<i>// then just ask</i>
+<em>"How has Bitcoin moved since the last headline?"</em></pre>
+  </div><div class="col"><table>
+    <tr><th>Tool</th><th>What the assistant gets</th></tr>
+    <tr><td><code>list_symbols</code></td><td>The 16 markets, by kind</td></tr>
+    <tr><td><code>read_chart</code></td><td>Price, change, range, trend, indicators, gaps, one sentence</td></tr>
+    <tr><td><code>get_headlines</code></td><td>Recent news with times, to feed back into "since"</td></tr>
+  </table><ul style="margin-top:22px;font-size:17px"><li><b>No second implementation.</b> Each tool calls the same code as <code>/agent</code>.</li><li><b>No dependencies.</b> About 110 lines of plain TypeScript.</li><li><b>Read only.</b> It cannot change anything.</li></ul></div></div><span class="n">15</span></section>
+
+<section class="s"><div class="k">Server</div><h1>The relay</h1>
   <div class="body"><div class="col" style="flex:1.2"><table>
     <tr><th>Address</th><th>Returns</th></tr>
     <tr><td><code>/symbols</code></td><td>Symbols offered, with name and kind</td></tr>
@@ -224,10 +251,11 @@ y = plotY + (range.max - price)
     <tr><td><code>/live</code></td><td>WebSocket: live prices for subscribed symbols</td></tr>
     <tr><td><code>/news</code></td><td>Headlines from the last two days</td></tr>
     <tr><td><code>/agent</code></td><td>The chart as data</td></tr>
+    <tr><td><code>/mcp</code></td><td>The same, as an MCP server</td></tr>
     <tr><td><code>/health</code></td><td>What the relay is doing right now</td></tr>
-  </table></div><div class="col"><ul><li><b>Keys stay on the server.</b> Nothing secret is in the page.</li><li><b>One upstream connection</b> shared by every browser, subscribed only to symbols somebody is watching.</li><li><b>Short caches</b>, so many browsers cost one upstream call.</li><li><b>News fallback:</b> if Context.dev is down, the last good answer is served and marked stale.</li><li><b>Closed markets are stated:</b> "Market closed · last price …", and the weekend hole is a labelled gap. Volume bars appear only where Twelve Data sends volume.</li></ul></div></div><span class="n">14</span></section>
+  </table></div><div class="col"><ul><li><b>Keys stay on the server.</b> Nothing secret is in the page.</li><li><b>One upstream connection</b> shared by every browser, subscribed only to symbols somebody is watching.</li><li><b>Short caches</b>, so many browsers cost one upstream call.</li><li><b>News fallback:</b> if Context.dev is down, the last good answer is served and marked stale.</li><li><b>Closed markets are stated:</b> "Market closed · last price …", and the weekend hole is a labelled gap. Volume bars appear only where Twelve Data sends volume.</li></ul></div></div><span class="n">16</span></section>
 
-<section class="s"><div class="k">13 · Lifecycle</div><h1>Cleaning up, and moving to Flutter</h1>
+<section class="s"><div class="k">Lifecycle</div><h1>Cleaning up, and moving to Flutter</h1>
   <div class="body"><div class="col">
     <div class="box a" style="margin-bottom:14px"><h3>destroy() removes everything</h3><p>Every listener, the resize observer, pending timers, the pending frame, and the canvas. A test creates and destroys the chart 200 times against a page that counts each one. All counts return to zero.</p></div>
     <div class="box"><h3>Data hygiene</h3><p>Raw candles stay inside the chart. Nothing on <code>window</code>, in attributes or in page text. Outside code reads through <code>read()</code>, <code>describe()</code> and <code>getStats()</code>.</p></div>
@@ -236,9 +264,9 @@ y = plotY + (range.max - price)
     <tr><td><code>src/core/*</code></td><td>~2,000</td><td>Translate line for line to Dart</td></tr>
     <tr><td><code>render/canvas.ts</code></td><td>~90</td><td>Rewrite: 9 methods onto Flutter's <code>Canvas</code></td></tr>
     <tr><td><code>web/chart.ts</code></td><td>~480</td><td>Rewrite: <code>GestureDetector</code>, <code>Ticker</code></td></tr>
-  </table><p style="font-size:15.5px;color:var(--mute);margin-top:14px">The scene list is the seam. Anything that can draw a rectangle, a line, a path and text can show this chart. The port is documented in <code>docs/PORTING.md</code>, not built.</p></div></div><span class="n">15</span></section>
+  </table><p style="font-size:15.5px;color:var(--mute);margin-top:14px">The scene list is the seam. Anything that can draw a rectangle, a line, a path and text can show this chart. The port is documented in <code>docs/PORTING.md</code>, not built.</p></div></div><span class="n">17</span></section>
 
-<section class="s"><div class="k">14 · Use it</div><h1>In your own page</h1>
+<section class="s"><div class="k">Use it</div><h1>In your own page</h1>
   <div class="body"><div class="col" style="flex:1.5">
 <pre style="font-size:13px">&lt;div id="chart" style="height: 420px"&gt;&lt;/div&gt;
 &lt;script src="dist/eleven-eleven.js"&gt;&lt;/script&gt;
@@ -255,10 +283,11 @@ y = plotY + (range.max - price)
   chart.<em>read</em>();      <i>// what is on screen, as data</i>
   chart.<em>destroy</em>();   <i>// when done</i>
 &lt;/script&gt;</pre>
-  </div><div class="col"><ul><li><b>One entry point for live data:</b> <code>update(event)</code>. It always returns what happened.</li><li>Also: <code>prependHistory</code>, <code>setTimeframe</code>, <code>setOptions</code>, <code>setView</code>, <code>goLive</code>, <code>setAnchor</code>, <code>setMarkers</code>, <code>on</code>, <code>getStats</code>.</li><li>Works as a plain script, a TypeScript module, or inside an iframe. Live examples at <code>/examples/</code>.</li></ul></div></div><span class="n">16</span></section>
+  </div><div class="col"><ul><li><b>One entry point for live data:</b> <code>update(event)</code>. It always returns what happened.</li><li>Also: <code>prependHistory</code>, <code>setTimeframe</code>, <code>setOptions</code>, <code>setView</code>, <code>goLive</code>, <code>setAnchor</code>, <code>setMarkers</code>, <code>on</code>, <code>getStats</code>.</li><li>Works as a plain script, a TypeScript module, or inside an iframe. Live examples at <code>/examples/</code>.</li></ul></div></div><span class="n">18</span></section>
 
-<section class="s"><div class="k">15 · Straight answers</div><h1>Limits, and what we left out</h1>
+<section class="s"><div class="k">Straight answers</div><h1>Limits, and what we left out</h1>
   <div class="body"><div class="col"><h3 style="font-size:17px;margin-bottom:10px">Honest limits</h3><ul><li>One price series per chart. Four indicators; no drawing tools.</li><li><code>1d</code> shows at most about 14 candles, because larger timeframes are built from the minutes in memory.</li><li>Clock-time axis: a closed market is a labelled gap, not a squeezed axis.</li><li>Twelve Data stamps live prices to the minute, so order within a minute is arrival order.</li><li>Canvas only. The Flutter port is documented, not built.</li><li><code>/agent</code> reads server history; it does not see a browser's own pan or zoom.</li></ul></div>
   <div class="col"><h3 style="font-size:17px;margin-bottom:10px">Left out on purpose</h3><ul><li><b>Replay.</b> TradingView already has it.</li><li><b>Drawing tools.</b> Large, and nothing new.</li><li><b>Fake volume.</b> Twelve Data sends none for crypto pairs, so we draw none.</li></ul>
-  <div class="box a" style="margin-top:18px"><h3>Where to look next</h3><p><code>docs/HOW-IT-WORKS.md</code> · <code>docs/UPDATE_RULES.md</code> · <code>docs/PORTING.md</code> · <code>DECISIONS.md</code> · <code>RESEARCH.md</code></p></div></div></div><span class="n">17</span></section>
+  <div class="box a" style="margin-top:18px"><h3>Where to look next</h3><p><code>docs/HOW-IT-WORKS.md</code> · <code>docs/UPDATE_RULES.md</code> · <code>docs/PORTING.md</code> · <code>DECISIONS.md</code> · <code>RESEARCH.md</code></p></div></div></div><span class="n">19</span></section>
+<section class="s cover"><div class="k">Try it</div><h1 style="font-size:84px">See it move.</h1><p class="lead">eleven-eleven-tau.vercel.app</p><div class="links"><span><b>Code</b>github.com/kaamz07/eleven-eleven</span><span><b>Agents</b>eleven-eleven-feed.mohamedkamil2000.workers.dev/mcp</span></div></section>
 </body></html>

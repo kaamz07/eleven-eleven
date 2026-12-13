@@ -15,7 +15,7 @@ A small real-time price chart, written from scratch. No framework, no chart libr
 - Dark and light colour sets. High and low of the view are tagged. Volume bars when the data has volume.
 - Short easing everywhere it helps: the price scale glides, a new candle slides in, switches fade in. Off when the device asks for less motion.
 - Indicators worked out on the fly: moving average, exponential average, Bollinger bands, RSI.
-- Readable by software and AI agents: `chart.read()` in the page, `GET /agent` on the relay.
+- Readable by software and AI agents: `chart.read()` in the page, `GET /agent` on the relay, and an MCP server at `/mcp`.
 - Loads history, then takes about one live price per second per symbol with no flicker and no layout jump.
 - Every incoming event gets an explicit answer: applied, merged, duplicate, too old, gap, reconciled or invalid.
 - Memory is capped. Draws only when something changed; an idle chart does no work.
@@ -150,6 +150,23 @@ GET https://eleven-eleven-feed.mohamedkamil2000.workers.dev/agent?symbol=BTC/USD
 
 Returns price, change, high, low, average, trend, indicator values, gaps, recent headlines and one plain sentence. Add `format=text` for the sentence alone, `since=<ms>` for "Since here" numbers. `feed/src/agent.ts` runs `src/core` on the server, so the page and the agent share one implementation. In the page, `chart.read()` returns the same shape for whatever is on screen.
 
+
+### MCP server
+
+The same thing, as a [Model Context Protocol](https://modelcontextprotocol.io) server, so an AI app (Claude, Cursor, any MCP client) can read the charts by itself:
+
+```json
+{ "mcpServers": { "eleven-eleven": { "url": "https://eleven-eleven-feed.mohamedkamil2000.workers.dev/mcp" } } }
+```
+
+| Tool | Returns |
+|---|---|
+| `list_symbols` | The 16 markets, with kind and whether they trade all week |
+| `read_chart` | The `/agent` answer: `symbol`, optional `timeframe`, `candles`, `since` |
+| `get_headlines` | Recent headlines with publisher times, to pass back as `since` |
+
+`feed/src/mcp.ts` is about 110 lines with no dependencies: Streamable HTTP, no session, read only. Each tool calls the same function as `/agent`, so there is still one implementation.
+
 ## The update rules
 
 The short version (full table with examples in [docs/UPDATE_RULES.md](docs/UPDATE_RULES.md)):
@@ -164,7 +181,7 @@ The short version (full table with examples in [docs/UPDATE_RULES.md](docs/UPDAT
 ## Tests
 
 ```
-npm test          # 58 tests in plain Node, no browser
+npm test          # 59 tests in plain Node, no browser
 npm run typecheck
 npm run build     # prints the bundle size and fails over 30 KB gzipped
 ```
@@ -184,7 +201,7 @@ Budget: 30 KB gzipped.
 
 ## The demo's data
 
-`feed/` is a small Cloudflare Worker that keeps the Twelve Data and Context.dev keys on the server, holds one upstream connection, and passes prices on. It also serves headlines (`/news`), the symbol list (`/symbols`) and the chart as data for AI agents (`/agent`). `demo/feed.ts` connects to it and calls `chart.update`. The library knows nothing about either.
+`feed/` is a small Cloudflare Worker that keeps the Twelve Data and Context.dev keys on the server, holds one upstream connection, and passes prices on. It also serves headlines (`/news`), the symbol list (`/symbols`) and the chart as data for AI agents (`/agent`, and `/mcp` as an MCP server). `demo/feed.ts` connects to it and calls `chart.update`. The library knows nothing about either.
 
 ## Honest limits
 

@@ -66,7 +66,7 @@ export async function agent(url: URL, src: AgentSources): Promise<{ status: numb
     `Trend across this span: ${facts.trend}.`,
     facts.indicators.rsi14 !== null ? `RSI(14) is ${facts.indicators.rsi14.toFixed(1)}.` : '',
     fresh ? 'Prices are current.' : `Newest price is ${formatDuration(ageMs)} old: the market is closed or the feed is behind.`,
-    inSpan.length ? `${inSpan.length} ${inSpan.length === 1 ? 'headline' : 'headlines'} in this span; newest: "${inSpan[0]!.title}" (${inSpan[0]!.source}).` : '',
+    inSpan.length ? `${inSpan.length} ${inSpan.length === 1 ? 'headline' : 'headlines'} since this span began; newest: "${inSpan[0]!.title}" (${inSpan[0]!.source}).` : '',
   ].filter(Boolean).join(' ');
 
   const body = {
