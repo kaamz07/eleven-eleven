@@ -1,0 +1,252 @@
+// The scene builder: state + visible data in, a flat list of drawing instructions out.
+// It never draws. A painter (canvas today, Flutter tomorrow) plays the list back.
+import type { Candle, ChartOptions, CrosshairInfo, Gap } from './types.ts';
+import type { Columns } from './timeframe.ts';
+import { nearestIndex, visibleRange } from './timeframe.ts';
+import {
+  type PriceRange, decimalsForPrice, decimalsForStep, fitPrice, formatDateTime, formatDuration, formatPrice,
+  formatTick, priceTicks, priceToY, timeStep, timeTicks, timeToX, xToTime, yToPrice,
+} from './scale.ts';
+import { type Rect, type ViewState, plotRect } from './state.ts';
+
+export type Cmd =
+  | { k: 'rect'; x: number; y: number; w: number; h: number; fill: string }
+  | { k: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; width: number; dash?: number[] }
+  | { k: 'path'; pts: number[]; stroke?: string; width?: number; fill?: string }
+  | { k: 'text'; text: string; x: number; y: number; color: string; size: number; align: 'left' | 'center' | 'right'; baseline: 'top' | 'middle' | 'bottom'; bold?: boolean }
+  | { k: 'clip'; x: number; y: number; w: number; h: number }
+  | { k: 'unclip' };
+
+export interface SceneInput {
+  state: ViewState;
+  /** Candles at the current timeframe. */
+  cols: Columns;
+  tfMs: number;
+  baseMs: number;
+  options: ChartOptions;
+  /** Viewer's clock offset from UTC in ms. */
+  tzOffsetMs: number;
+  /** Gaps in the stored data that touch the view (from the update rules). */
+  gaps: Gap[];
+  /** Text width in pixels. The only thing the core asks of the outside world. */
+  measure: (text: string, size: number, bold?: boolean) => number;
+  /** Close price to draw for the newest candle while it eases toward the real one. */
+  liveClose?: number;
+  /** True when the newest candle is on screen. */
+  atLive: boolean;
+}
+
+export interface Scene {
+  cmds: Cmd[];
+  /** How many candles were drawn. */
+  drawn: number;
+  price: PriceRange | null;
+  hover: CrosshairInfo | null;
+  /** The width the price labels need. The caller may widen the axis to this. */
+  axisWant: number;
+  /** Where the "back to live" button is, if shown. */
+  liveButton: Rect | null;
+}
+
+const REASON: Record<Gap['reason'], string> = {
+  'disconnect': 'feed disconnected',
+  'feed-gap': 'no prices received',
+  'history-gap': 'missing in history',
+};
+
+export function buildScene(input: SceneInput): Scene {
+  const { state: s, cols, tfMs, options: o, measure } = input;
+  const c = o.colors, fs = o.fontSize;
+  const cmds: Cmd[] = [];
+  const p = plotRect(s);
+  const scene: Scene = { cmds, drawn: 0, price: null, hover: null, axisWant: s.axisW, liveButton: null };
+  if (s.width <= 0 || s.height <= 0) return scene;
+
+  const [start, end] = visibleRange(cols, tfMs, s.view.from, s.view.to);
+  const n = cols.length;
+  const last = n - 1;
+  const liveClose = input.liveClose;
+  const closeAt = (i: number) => (i === last && liveClose !== undefined ? liveClose : cols.close[i]!);
+  const price = fitPrice(cols, start, end);
+  scene.price = price;
+  const X = (t: number) => timeToX(t, s.view, p.x, p.w);
+
+  if (!n || !price) {
+    cmds.push({ k: 'text', text: n ? 'No data in this part of the chart' : 'Waiting for data', x: p.x + p.w / 2, y: p.y + p.h / 2, color: c.text, size: fs, align: 'center', baseline: 'middle' });
+  }
+
+  // ---- grid and axis labels ----
+  let decimals = o.priceDecimals ?? 2;
+  if (price) {
+    const { step, ticks } = priceTicks(price, Math.max(2, Math.floor(p.h / 56)));
+    decimals = o.priceDecimals ?? Math.max(decimalsForStep(step), Math.min(2, decimalsForPrice(price.max)));
+    let widest = 0;
+    for (const t of ticks) {
+      const y = priceToY(t, price, p.y, p.h);
+      cmds.push({ k: 'line', x1: p.x, y1: y, x2: p.x + p.w, y2: y, color: c.grid, width: 1 });
+      const label = formatPrice(t, decimals);
+      widest = Math.max(widest, measure(label, fs));
+      cmds.push({ k: 'text', text: label, x: p.x + p.w + 8, y, color: c.text, size: fs, align: 'left', baseline: 'middle' });
+    }
+    scene.axisWant = Math.ceil(Math.max(widest, measure(formatPrice(price.max, decimals), fs, true)) + 18);
+  }
+  const step = timeStep(s.view.to - s.view.from, p.w, 84);
+  for (const t of timeTicks(s.view.from, s.view.to, step, input.tzOffsetMs)) {
+    const x = X(t);
+    if (x < p.x + 20 || x > p.x + p.w - 20) continue;
+    cmds.push({ k: 'line', x1: x, y1: p.y, x2: x, y2: p.y + p.h, color: c.grid, width: 1 });
+    cmds.push({ k: 'text', text: formatTick(t, step, input.tzOffsetMs), x, y: p.y + p.h + s.axisH / 2, color: c.text, size: fs, align: 'center', baseline: 'middle' });
+  }
+  cmds.push({ k: 'line', x1: p.x, y1: p.y + p.h, x2: s.width, y2: p.y + p.h, color: c.axis, width: 1 });
+  cmds.push({ k: 'line', x1: p.x + p.w, y1: p.y, x2: p.x + p.w, y2: p.y + p.h, color: c.axis, width: 1 });
+
+  cmds.push({ k: 'clip', x: p.x, y: p.y, w: p.w, h: p.h });
+  if (price) {
+    const Y = (v: number) => priceToY(v, price, p.y, p.h);
+    const cw = (tfMs / (s.view.to - s.view.from)) * p.w;
+    const lo = Math.max(1, start), hi = Math.min(n, end + 1);
+
+    // ---- honest gaps: missing time is shown as a marked band, never joined ----
+    for (let i = lo; i < hi; i++) {
+      const from = cols.time[i - 1]! + tfMs, to = cols.time[i]!;
+      if (to <= from) continue;
+      const x1 = Math.max(p.x - 2, X(from)), x2 = Math.min(p.x + p.w + 2, X(to));
+      if (x2 - x1 < 1) continue;
+      cmds.push({ k: 'rect', x: x1, y: p.y, w: x2 - x1, h: p.h, fill: c.gapFill });
+      cmds.push({ k: 'clip', x: x1, y: p.y, w: x2 - x1, h: p.h });
+      for (let hx = x1 - p.h; hx < x2; hx += 10) cmds.push({ k: 'line', x1: hx, y1: p.y + p.h, x2: hx + p.h, y2: p.y, color: c.gapFill, width: 1 });
+      cmds.push({ k: 'unclip' });
+      cmds.push({ k: 'line', x1, y1: p.y, x2: x1, y2: p.y + p.h, color: c.gap, width: 1, dash: [3, 3] });
+      cmds.push({ k: 'line', x1: x2, y1: p.y, x2, y2: p.y + p.h, color: c.gap, width: 1, dash: [3, 3] });
+      let reason: Gap['reason'] = 'history-gap';
+      for (const g of input.gaps) if (g.from < to && g.to > from) { reason = g.reason; if (reason === 'disconnect') break; }
+      const full = 'No data \u00b7 ' + formatDuration(to - from) + ' \u00b7 ' + REASON[reason];
+      const short = 'No data ' + formatDuration(to - from);
+      const room = x2 - x1 - 12;
+      const label = measure(full, fs) <= room ? full : measure(short, fs) <= room ? short : '';
+      if (label) cmds.push({ k: 'text', text: label, x: (x1 + x2) / 2, y: p.y + p.h - 12, color: c.gap, size: fs, align: 'center', baseline: 'bottom' });
+    }
+
+    // ---- the series: only what is in view ----
+    if (s.type === 'candles') {
+      const bodyW = Math.max(1, Math.floor(cw * 0.72));
+      const expected = Math.round(tfMs / input.baseMs);
+      for (let i = start; i < end; i++) {
+        const cl = closeAt(i), op = cols.open[i]!;
+        const hi2 = Math.max(cols.high[i]!, cl), lo2 = Math.min(cols.low[i]!, cl);
+        const col = cl >= op ? c.up : c.down;
+        const cx = X(cols.time[i]! + tfMs / 2);
+        const yo = Y(op), yc = Y(cl);
+        if (bodyW >= 3) cmds.push({ k: 'line', x1: cx, y1: Y(hi2), x2: cx, y2: Y(lo2), color: col, width: 1 });
+        const top = Math.min(yo, yc);
+        const bh = Math.max(1, Math.abs(yc - yo));
+        if (bodyW >= 3) cmds.push({ k: 'rect', x: cx - bodyW / 2, y: top, w: bodyW, h: bh, fill: col });
+        else cmds.push({ k: 'rect', x: cx - bodyW / 2, y: Y(hi2), w: bodyW, h: Math.max(1, Y(lo2) - Y(hi2)), fill: col });
+        // A larger candle built from fewer small candles than it should have: mark it as incomplete.
+        if (expected > 1 && i !== last && i !== 0 && cols.count[i]! < expected && bodyW >= 3) {
+          cmds.push({ k: 'rect', x: cx - 1.5, y: Y(lo2) + 4, w: 3, h: 3, fill: c.gap });
+        }
+      }
+      scene.drawn = end - start;
+    } else {
+      // Line and area: one run per unbroken stretch, so a gap is never bridged.
+      const a = Math.max(0, start - 1), b = Math.min(n, end + 1);
+      let run: number[] = [];
+      const flush = () => {
+        if (run.length >= 4) {
+          if (s.type === 'area') {
+            const fill = run.slice();
+            fill.push(run[run.length - 2]!, p.y + p.h, run[0]!, p.y + p.h);
+            cmds.push({ k: 'path', pts: fill, fill: c.areaFill });
+          }
+          cmds.push({ k: 'path', pts: run, stroke: c.line, width: 1.5 });
+        } else if (run.length === 2) {
+          cmds.push({ k: 'rect', x: run[0]! - 1.5, y: run[1]! - 1.5, w: 3, h: 3, fill: c.line });
+        }
+        run = [];
+      };
+      for (let i = a; i < b; i++) {
+        if (i > a && cols.time[i]! - cols.time[i - 1]! > tfMs) flush();
+        run.push(X(cols.time[i]! + tfMs / 2), Y(closeAt(i)));
+      }
+      flush();
+      scene.drawn = b - a;
+    }
+  }
+  cmds.push({ k: 'unclip' });
+
+  // ---- last price line and label ----
+  if (price && n) {
+    const lp = closeAt(last);
+    const y = priceToY(lp, price, p.y, p.h);
+    if (y >= p.y && y <= p.y + p.h) {
+      const col = s.type !== 'candles' ? c.line : lp >= cols.open[last]! ? c.up : c.down;
+      cmds.push({ k: 'line', x1: p.x, y1: y, x2: p.x + p.w, y2: y, color: col, width: 1, dash: [2, 3] });
+      cmds.push({ k: 'rect', x: p.x + p.w + 1, y: y - fs * 0.5 - 4, w: s.axisW - 1, h: fs + 8, fill: col });
+      cmds.push({ k: 'text', text: formatPrice(lp, decimals), x: p.x + p.w + 8, y, color: c.onAccent, size: fs, align: 'left', baseline: 'middle', bold: true });
+    }
+  }
+
+  // ---- crosshair, snapped to the nearest candle ----
+  let shown = last;
+  const ch = s.crosshair;
+  if (ch && price && n && ch.x >= p.x && ch.x <= p.x + p.w && ch.y >= p.y && ch.y <= p.y + p.h) {
+    const i = nearestIndex(cols, tfMs, xToTime(ch.x, s.view, p.x, p.w));
+    shown = i;
+    const cx = X(cols.time[i]! + tfMs / 2);
+    const pr = yToPrice(ch.y, price, p.y, p.h);
+    cmds.push({ k: 'line', x1: cx, y1: p.y, x2: cx, y2: p.y + p.h, color: c.crosshair, width: 1, dash: [4, 4] });
+    cmds.push({ k: 'line', x1: p.x, y1: ch.y, x2: p.x + p.w, y2: ch.y, color: c.crosshair, width: 1, dash: [4, 4] });
+    cmds.push({ k: 'rect', x: p.x + p.w + 1, y: ch.y - fs * 0.5 - 4, w: s.axisW - 1, h: fs + 8, fill: c.labelBg });
+    cmds.push({ k: 'text', text: formatPrice(pr, decimals), x: p.x + p.w + 8, y: ch.y, color: c.labelText, size: fs, align: 'left', baseline: 'middle' });
+    const tl = formatDateTime(cols.time[i]!, input.tzOffsetMs, tfMs < 86_400_000);
+    const tw = measure(tl, fs) + 14;
+    const tx = Math.min(Math.max(cx - tw / 2, p.x), p.x + p.w - tw);
+    cmds.push({ k: 'rect', x: tx, y: p.y + p.h + 1, w: tw, h: s.axisH - 2, fill: c.labelBg });
+    cmds.push({ k: 'text', text: tl, x: tx + tw / 2, y: p.y + p.h + s.axisH / 2, color: c.labelText, size: fs, align: 'center', baseline: 'middle' });
+    scene.hover = { candle: candleOf(cols, i), time: cols.time[i]!, price: pr, x: cx, y: ch.y };
+  }
+
+  // ---- readout: open, high, low, close of the hovered (or newest) candle ----
+  if (n && shown >= 0) {
+    const op = cols.open[shown]!, cl = closeAt(shown);
+    const d = Math.max(decimals, Math.min(2, decimalsForPrice(cl)));
+    const pct = op ? ((cl - op) / op) * 100 : 0;
+    const col = cl >= op ? c.up : c.down;
+    const parts: [string, string][] = [
+      ['O', formatPrice(op, d)], ['H', formatPrice(Math.max(cols.high[shown]!, cl), d)],
+      ['L', formatPrice(Math.min(cols.low[shown]!, cl), d)], ['C', formatPrice(cl, d)],
+    ];
+    const change = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
+    let x = p.x + 10, y = p.y + 10;
+    const gapPx = 12;
+    for (const [k, v] of parts) {
+      const w = measure(k, fs) + 4 + measure(v, fs);
+      if (x + w > p.x + p.w - 8 && x > p.x + 10) { x = p.x + 10; y += fs + 6; }
+      cmds.push({ k: 'text', text: k, x, y, color: c.text, size: fs, align: 'left', baseline: 'top' });
+      cmds.push({ k: 'text', text: v, x: x + measure(k, fs) + 4, y, color: col, size: fs, align: 'left', baseline: 'top' });
+      x += w + gapPx;
+    }
+    if (x + measure(change, fs) > p.x + p.w - 8) { x = p.x + 10; y += fs + 6; }
+    cmds.push({ k: 'text', text: change, x, y, color: col, size: fs, align: 'left', baseline: 'top' });
+  }
+
+  // ---- "back to live" button ----
+  if (n && !input.atLive) {
+    const label = 'Back to live \u203a';
+    const w = measure(label, fs, true) + 24, h = fs + 16;
+    const r = { x: p.x + p.w - w - 12, y: p.y + p.h - h - 12, w, h };
+    cmds.push({ k: 'rect', x: r.x, y: r.y, w: r.w, h: r.h, fill: c.accent });
+    cmds.push({ k: 'text', text: label, x: r.x + w / 2, y: r.y + h / 2, color: c.onAccent, size: fs, align: 'center', baseline: 'middle', bold: true });
+    scene.liveButton = r;
+  }
+  return scene;
+}
+
+function candleOf(cols: Columns, i: number): Candle {
+  return { time: cols.time[i]!, open: cols.open[i]!, high: cols.high[i]!, low: cols.low[i]!, close: cols.close[i]!, volume: cols.volume[i]! };
+}
+
+export function inRect(r: Rect | null, x: number, y: number): boolean {
+  return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+}

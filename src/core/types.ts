@@ -94,8 +94,15 @@ export interface ChartColors {
   areaFill: string;
   crosshair: string;
   lastPrice: string;
+  /** Outline and text of a missing-data band, and its faint fill. */
   gap: string;
+  gapFill: string;
   accent: string;
+  /** Text drawn on top of the accent, up and down colours. */
+  onAccent: string;
+  /** Crosshair label box and its text. */
+  labelBg: string;
+  labelText: string;
 }
 
 export interface ChartOptions {
@@ -110,8 +117,8 @@ export interface ChartOptions {
   fontSize: number;
   /** Decimal places for prices. Default: worked out from the data. */
   priceDecimals?: number;
-  /** Show times in UTC (true) or the viewer's local time (false, default). */
-  utc: boolean;
+  /** The viewer's clock offset from UTC in minutes. Default: the device's own. */
+  tzOffsetMinutes?: number;
 }
 
 /** What is on screen: a span of time. Prices auto-fit to the candles in that span. */
@@ -136,4 +143,21 @@ export interface ChartEvents {
   view: ViewRange & { timeframe: Timeframe; atLiveEdge: boolean };
   gap: Gap;
   status: { status: FeedStatus };
+}
+
+/** Live numbers for a stats readout. Reading them costs nothing and causes no drawing. */
+export interface ChartStats {
+  /** Base candles held in memory, and the hard cap. */
+  stored: number;
+  cap: number;
+  /** Candles drawn in the last frame. */
+  drawn: number;
+  /** Time the last frame took to build and draw, ms. */
+  drawMs: number;
+  /** Frames drawn since the chart was created. Does not move while nothing changes. */
+  frames: number;
+  /** How many events ended in each outcome. */
+  outcomes: Record<string, number>;
+  /** Candles dropped from the old end to respect the cap. */
+  evicted: number;
 }

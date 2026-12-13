@@ -1,0 +1,101 @@
+// The engine: storage + update rules + view state, joined behind a few plain functions.
+// Still pure: no browser, no timers. The web layer calls these and asks for a scene to draw.
+import type { Candle, ChartOptions, Timeframe, UpdateEvent, UpdateResult, ViewRange } from './types.ts';
+import { TIMEFRAME_MS } from './types.ts';
+import { type CandleStore, createStore, prepend, setAll } from './store.ts';
+import { type FeedState, applyCandle, applyTick, createFeedState, gapsBetween, noteStatus, reconcile, resetFeedState } from './rules.ts';
+import { type Columns, aggregate } from './timeframe.ts';
+import * as S from './state.ts';
+import { type Scene, buildScene } from './scene.ts';
+
+export interface Engine {
+  options: ChartOptions;
+  store: CandleStore;
+  feed: FeedState;
+  state: S.ViewState;
+  /** Larger candles, rebuilt only when the data or timeframe changed. */
+  cache: { version: number; tf: Timeframe; cols: Columns } | null;
+}
+
+export function createEngine(options: ChartOptions): Engine {
+  const store = createStore(options.maxCandles);
+  return {
+    options, store,
+    feed: createFeedState(store, options.baseIntervalMs),
+    state: S.createState(options.timeframe, options.type),
+    cache: null,
+  };
+}
+
+/** Candles at the current timeframe. At the base timeframe this is the store itself (no copy). */
+export function columns(e: Engine): Columns {
+  const tf = e.state.timeframe;
+  if (e.cache && e.cache.version === e.store.version && e.cache.tf === tf) return e.cache.cols;
+  const s = e.store;
+  const cols: Columns = TIMEFRAME_MS[tf] <= e.options.baseIntervalMs
+    ? { length: s.length, time: s.time, open: s.open, high: s.high, low: s.low, close: s.close, volume: s.volume, count: ONES }
+    : aggregate(s, TIMEFRAME_MS[tf]);
+  e.cache = { version: s.version, tf, cols };
+  return cols;
+}
+const ONES: ArrayLike<number> = new Proxy({ length: Infinity } as ArrayLike<number>, { get: (t, k) => (k === 'length' ? t.length : 1) });
+
+export function tfMs(e: Engine): number {
+  return Math.max(TIMEFRAME_MS[e.state.timeframe], e.options.baseIntervalMs);
+}
+
+export function extent(e: Engine): S.Extent | null {
+  const c = columns(e);
+  return c.length ? { first: c.time[0]!, last: c.time[c.length - 1]!, count: c.length } : null;
+}
+
+export function setHistory(e: Engine, candles: readonly Candle[]): void {
+  setAll(e.store, candles, e.options.baseIntervalMs);
+  resetFeedState(e.feed);
+  e.state = S.resetView({ ...e.state, anchor: null }, extent(e));
+}
+
+export function prependHistory(e: Engine, candles: readonly Candle[]): number {
+  return prepend(e.store, candles, e.options.baseIntervalMs);
+}
+
+/** One live event through the update rules. `now` is the caller's clock in ms. */
+export function update(e: Engine, ev: UpdateEvent, now: number): UpdateResult {
+  const before = extent(e);
+  let r: UpdateResult;
+  if (!ev || typeof ev !== 'object') r = { outcome: 'ignored-invalid' };
+  else if (ev.type === 'tick') r = applyTick(e.feed, ev.time, ev.price, ev.volume ?? 0);
+  else if (ev.type === 'candle') r = applyCandle(e.feed, ev.candle);
+  else if (ev.type === 'reconcile') r = reconcile(e.feed, ev.candles);
+  else if (ev.type === 'status') {
+    const wasUp = e.state.status === 'live' || e.state.status === 'delayed';
+    const isUp = ev.status === 'live' || ev.status === 'delayed';
+    if (wasUp !== isUp || e.state.status === 'connecting') noteStatus(e.feed, isUp, now);
+    e.state = { ...e.state, status: ev.status };
+    r = { outcome: 'status' };
+  } else r = { outcome: 'ignored-invalid' };
+  if (r.outcome !== 'status' && r.outcome !== 'ignored-invalid') e.state = S.onData(e.state, before, extent(e));
+  return r;
+}
+
+export function setTimeframe(e: Engine, tf: Timeframe): void {
+  if (tf === e.state.timeframe || !TIMEFRAME_MS[tf]) return;
+  // Work out the new extent first, so the view lands on real candles of the new size.
+  const probe: Engine = { ...e, state: { ...e.state, timeframe: tf }, cache: null };
+  e.state = S.setTimeframe(e.state, tf, extent(probe));
+  e.cache = probe.cache;
+  e.options = { ...e.options, timeframe: tf };
+}
+
+export function setView(e: Engine, v: ViewRange): void {
+  e.state = S.setView(e.state, v, extent(e));
+}
+
+export function scene(e: Engine, measure: (t: string, size: number, bold?: boolean) => number, tzOffsetMs: number, liveClose?: number): Scene {
+  const tf = tfMs(e);
+  return buildScene({
+    state: e.state, cols: columns(e), tfMs: tf, baseMs: e.options.baseIntervalMs, options: e.options,
+    tzOffsetMs, gaps: gapsBetween(e.feed, e.state.view.from - tf, e.state.view.to + tf), measure, liveClose,
+    atLive: S.atLiveEdge(e.state, extent(e)),
+  });
+}
