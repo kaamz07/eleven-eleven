@@ -1,7 +1,7 @@
 // The browser part: owns the canvas, listens to pointer, wheel and touch, watches for
 // size changes, and redraws once per frame only when something changed.
 import type {
-  Candle, ChartEvents, ChartOptions, ChartStats, Marker, SinceInfo, Timeframe, UpdateEvent, UpdateResult, ViewRange,
+  Candle, ChartEvents, ChartReading, ChartOptions, ChartStats, Marker, SinceInfo, Timeframe, UpdateEvent, UpdateResult, ViewRange,
 } from '../core/types.ts';
 import { DEFAULT_OPTIONS, mergeOptions } from '../core/options.ts';
 import * as E from '../core/engine.ts';
@@ -31,6 +31,8 @@ export interface Chart {
   getStats(): ChartStats;
   /** The chart in one plain sentence. Also kept on the canvas as its screen-reader label. */
   describe(): string;
+  /** What is on screen, as data: price, change, high, low, trend, indicators, gaps. For software and AI agents. */
+  read(): ChartReading | null;
   /** "Since here": measure from the candle at this time until now. Pass null to clear. A tap on a candle does the same. */
   setAnchor(time: number | null): void;
   /** Dots on the time axis for moments worth pointing at (for example headlines). Replaces the previous set. */
@@ -444,6 +446,7 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
     },
     getSince: () => E.sinceInfo(engine),
     describe: () => E.describe(engine, tz()),
+    read: () => E.read(engine, tz()),
     getStats: () => ({
       stored: engine.store.length, cap: engine.store.cap, drawn: scene?.drawn ?? 0, drawMs, frames,
       outcomes: { ...engine.feed.counts }, evicted: engine.store.evicted,

@@ -236,3 +236,45 @@ export interface SinceInfo {
   gaps: number;
   missingMs: number;
 }
+
+/**
+ * The chart as data, for software and AI agents: what a person would read off the picture.
+ * Times are ms since 1970 (UTC). Prices are in the symbol's own unit.
+ */
+export interface ChartReading {
+  /** Length of one candle, and the span covered (start of the first candle to end of the last). */
+  candleMs: number;
+  from: number;
+  to: number;
+  candles: number;
+  /** Newest price, the first candle's open, and the move between them. */
+  price: number;
+  open: number;
+  change: number;
+  changePct: number;
+  high: { price: number; time: number };
+  low: { price: number; time: number };
+  /** Average of the closing prices. */
+  average: number;
+  /** Total volume. Zero when the feed has none. */
+  volume: number;
+  /** "sideways" when the first-to-last move is under a quarter of the high-to-low range. */
+  trend: 'up' | 'down' | 'sideways';
+  /** Typical size of one candle's move, in percent (root mean square of candle-to-candle changes). */
+  typicalMovePct: number;
+  /** Values at the newest candle. Null when there are not enough candles yet. */
+  indicators: {
+    sma20: number | null;
+    ema50: number | null;
+    rsi14: number | null;
+    bollinger20: { upper: number; middle: number; lower: number } | null;
+  };
+  /** Stretches with no data. They are reported, never filled in. */
+  gaps: { from: number; to: number; missingMs: number }[];
+  missingMs: number;
+  feed: FeedStatus;
+  /** "Since here" numbers, when a starting candle is chosen. */
+  since: SinceInfo | null;
+  /** The same facts in one plain sentence. */
+  summary: string;
+}

@@ -547,3 +547,49 @@ test('indicators are drawn, never across missing time, and RSI takes its own str
   E.setHistory(e, cut);
   assert.equal(paths(E.scene(e, measure, 0)) - paths(before), 4);
 });
+
+// ---------- the chart as data ----------
+
+test('read() gives the facts a person would read off the chart', () => {
+  const e = engine(600);
+  const r = E.read(e, 0)!;
+  const [a, b] = visibleRange(E.columns(e), MIN, e.state.view.from, e.state.view.to);
+  assert.equal(r.candles, b - a);
+  assert.equal(r.price, e.store.close[b - 1]);
+  assert.equal(r.open, e.store.open[a]);
+  assert.equal(r.trend, 'up');
+  assert.equal(r.high.price, e.store.high[b - 1]);
+  assert.equal(r.low.time, e.store.time[a]);
+  assert.equal(r.gaps.length, 0);
+  assert.ok(Math.abs(r.indicators.sma20! - (r.price - 9.5)) < 1e-9);
+  assert.equal(r.indicators.rsi14, 100);
+  assert.equal(r.summary, E.describe(e, 0));
+});
+
+test('read() reports missing time as gaps and never fills it', () => {
+  const e = engine(600);
+  E.setHistory(e, history(600).filter((_, i) => i < 560 || i >= 570));
+  const r = E.read(e, 0)!;
+  assert.deepEqual(r.gaps, [{ from: T0 + 560 * MIN, to: T0 + 570 * MIN, missingMs: 10 * MIN }]);
+  assert.equal(r.missingMs, 10 * MIN);
+});
+
+test('the agent endpoint runs the same core on a server', async () => {
+  const { agent } = await import('../feed/src/agent.ts');
+  const src = {
+    candles: async (_s: string, n: number) => ({ candles: history(Math.min(n, 900)) }),
+    headlines: async () => [{ time: T0 + 880 * MIN, title: 'Something happened', source: 'Wire', url: 'https://example.com/a' }],
+  };
+  const r = await agent(new URL('https://x/agent?symbol=BTC/USD&timeframe=5m&candles=24'), src);
+  const b = r.body as { reading: { candles: number; candleMs: number; price: number; indicators: { sma20: number | null } }; headlines: unknown[]; fresh: boolean; summary: string };
+  assert.equal(r.status, 200);
+  assert.equal(b.reading.candles, 24);
+  assert.equal(b.reading.candleMs, 5 * MIN);
+  assert.equal(b.reading.price, 1000);
+  assert.ok(b.reading.indicators.sma20 !== null);
+  assert.equal(b.headlines.length, 1);
+  assert.equal(typeof b.fresh, 'boolean');
+  assert.match(b.summary, /^BTC\/USD\. 5 min candles/);
+  assert.equal((await agent(new URL('https://x/agent?timeframe=2m'), src)).status, 400);
+  assert.equal((await agent(new URL('https://x/agent'), { ...src, candles: async () => ({ error: 'Unknown symbol. Use one of: A' }) })).status, 400);
+});

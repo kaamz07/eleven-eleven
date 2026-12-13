@@ -6,6 +6,9 @@
 //   GET /live   (WebSocket)  send {"action":"subscribe","symbol":"BTC/USD"}
 //   GET /health              what the relay is doing right now
 //   GET /news?symbol=BTC/USD headlines from the last two days (Context.dev News Search)
+//   GET /agent?symbol=BTC/USD&timeframe=1m&candles=120   the chart as data, for software and AI agents (see agent.ts)
+
+import { agent } from './agent.ts';
 
 interface Env {
   TWELVE_DATA_API_KEY: string;
@@ -187,11 +190,20 @@ export default {
     if (req.method !== 'GET') return json({ error: 'Only GET is supported' }, 405);
     if (url.pathname === '/history') return history(url, env, ctx);
     if (url.pathname === '/news') return news(url, env, ctx);
+    if (url.pathname === '/agent') {
+      const ask = async (path: string) => (await (path.startsWith('/news') ? news : history)(new URL(path, url), env, ctx)).json();
+      const r = await agent(url, {
+        candles: (symbol, count) => ask(`/history?symbol=${encodeURIComponent(symbol)}&count=${count}`) as Promise<{ candles?: never[]; error?: string }>,
+        headlines: async (symbol) => ((await ask(`/news?symbol=${encodeURIComponent(symbol)}`)) as { items?: never[] }).items ?? [],
+      });
+      if (url.searchParams.get('format') === 'text' && r.text) return new Response(r.text + '\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...CORS } });
+      return json(r.body, r.status, { 'Cache-Control': 'public, max-age=3' });
+    }
     if (url.pathname === '/live' || url.pathname === '/health') {
       return env.RELAY.get(env.RELAY.idFromName('main')).fetch(req);
     }
     if (url.pathname === '/') {
-      return json({ name: 'eleven-eleven-feed', symbols: SYMBOLS, routes: ['/history', '/live', '/health', '/news'] });
+      return json({ name: 'eleven-eleven-feed', symbols: SYMBOLS, routes: ['/history', '/live', '/health', '/news', '/agent'] });
     }
     return json({ error: 'Not found' }, 404);
   },

@@ -9,7 +9,8 @@ import * as S from './state.ts';
 import { type Scene, buildScene } from './scene.ts';
 import { since } from './since.ts';
 import { describe as describeView } from './describe.ts';
-import type { SinceInfo } from './types.ts';
+import type { ChartReading, SinceInfo } from './types.ts';
+import { read as readView } from './read.ts';
 
 export interface Engine {
   options: ChartOptions;
@@ -154,4 +155,9 @@ function liveSince(info: SinceInfo | null, liveClose?: number): SinceInfo | null
 
 export function describe(e: Engine, tzOffsetMs: number): string {
   return describeView(columns(e), tfMs(e), e.state.view, tzOffsetMs, e.state.status, sinceInfo(e));
+}
+
+/** What is on screen, as data. */
+export function read(e: Engine, tzOffsetMs: number): ChartReading | null {
+  return readView(columns(e), tfMs(e), e.state.view, tzOffsetMs, e.state.status, sinceInfo(e));
 }
