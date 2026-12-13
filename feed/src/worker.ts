@@ -5,9 +5,11 @@
 //   GET /history?symbol=BTC/USD&before=<ms>&count=<n>   one-minute candles, oldest first
 //   GET /live   (WebSocket)  send {"action":"subscribe","symbol":"BTC/USD"}
 //   GET /health              what the relay is doing right now
+//   GET /news?symbol=BTC/USD headlines from the last two days (Context.dev News Search)
 
 interface Env {
   TWELVE_DATA_API_KEY: string;
+  CONTEXT_DEV_API_KEY: string;
   RELAY: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
 }
 
@@ -74,17 +76,122 @@ async function history(url: URL, env: Env, ctx: { waitUntil(p: Promise<unknown>)
   return res;
 }
 
+// ---------- news ----------
+// Headlines come from Context.dev News Search (POST https://api.context.dev/v1/news/search).
+// Only articles with a publish time stated by the publisher are kept; nothing is guessed.
+
+interface NewsItem { id: string; time: number; title: string; source: string; url: string }
+interface NewsArticle {
+  id?: string; story_id?: string; url?: string; title?: string; published_at?: string | null; type?: string;
+  source?: { name?: string; domain?: string };
+}
+
+const NEWS_WINDOW = 48 * 60 * 60 * 1000;
+const NEWS_FRESH_S = 180;
+const NEWS_MAX = 20;
+/** What to search for, and the words a headline must contain to count as being about that coin. */
+const NEWS_TOPICS: Record<string, { query: string; words: RegExp }> = {
+  'BTC/USD': { query: '"Bitcoin"', words: /\b(bitcoin|btc)\b/i },
+  'ETH/USD': { query: '"Ethereum"', words: /\b(ethereum|ether|eth)\b/i },
+};
+
+/** "Headline - Decrypt", "Headline | The Motley Fool", "Headline By Investing.com" -> "Headline" */
+function cleanTitle(title: string, source: string): string {
+  let t = title.replace(/\s+/g, ' ').trim().replace(/\s+By Investing\.com$/i, '');
+  const cut = Math.max(t.lastIndexOf(' - '), t.lastIndexOf(' | '));
+  if (cut > 20) {
+    const tail = t.slice(cut + 3).toLowerCase();
+    const name = source.toLowerCase().replace(/^the /, '');
+    const isSite = t[cut + 1] === '|' || tail.replace(/^the /, '').startsWith(name.slice(0, 8)) || /\([a-z]+:\s?[a-z.]+\)?$/.test(tail);
+    if (isSite && tail.length <= 60) t = t.slice(0, cut).trim();
+  }
+  return t;
+}
+
+function sourceName(a: NewsArticle): string {
+  const name = (a.source?.name ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  return name || (a.source?.domain ?? '').replace(/^www\./, '');
+}
+
+function pickNews(articles: NewsArticle[], words: RegExp, now: number): NewsItem[] {
+  const seen = new Set<string>();
+  const items: NewsItem[] = [];
+  const sorted = articles
+    .map((a) => ({ a, time: a.published_at ? Date.parse(a.published_at) : NaN }))
+    .filter((x) => Number.isFinite(x.time) && x.time <= now + 60_000 && x.time >= now - NEWS_WINDOW)
+    .sort((x, y) => y.time - x.time);
+  for (const { a, time } of sorted) {
+    if (!a.id || !a.url || !a.title || !/^https?:\/\//.test(a.url)) continue;
+    if (a.type && a.type !== 'editorial') continue; // no press releases
+    const source = sourceName(a);
+    const title = cleanTitle(a.title, source);
+    if (!source || !title || !words.test(title)) continue;
+    const keys = [`u:${a.url.replace(/[?#].*$/, '').replace(/\/$/, '')}`, `t:${title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}`];
+    if (a.story_id) keys.push(`s:${a.story_id}`);
+    if (keys.some((k) => seen.has(k))) continue;
+    for (const k of keys) seen.add(k);
+    items.push({ id: a.id.slice(0, 16), time, title, source, url: a.url });
+  }
+  return items.slice(0, NEWS_MAX);
+}
+
+async function news(url: URL, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
+  const symbol = url.searchParams.get('symbol') ?? 'BTC/USD';
+  const topic = NEWS_TOPICS[symbol];
+  if (!topic) return json({ error: `Unknown symbol. Use one of: ${SYMBOLS.join(', ')}` }, 400);
+
+  // Two copies in the shared cache: a fresh one (3 minutes) that answers most requests,
+  // and a "last good" one (a day) to fall back on when the news source does not answer.
+  const cache = (caches as unknown as { default: Cache }).default;
+  const freshKey = new Request(`https://cache.local/news?s=${symbol}`);
+  const lastGoodKey = new Request(`https://cache.local/news-last-good?s=${symbol}`);
+  const hit = await cache.match(freshKey);
+  if (hit) return hit;
+
+  const now = Date.now();
+  try {
+    const r = await fetch('https://api.context.dev/v1/news/search', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.CONTEXT_DEV_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        searchBy: { type: 'natural_language', query: topic.query },
+        filterBy: { articleLanguage: ['en'], date: { from: now - NEWS_WINDOW } },
+        limit: 100,
+      }),
+    });
+    if (!r.ok) throw new Error(String(r.status));
+    const data = (await r.json()) as { data?: NewsArticle[] };
+    if (!Array.isArray(data.data)) throw new Error('shape');
+    const body = { symbol, items: pickNews(data.data, topic.words, now), fetchedAt: now };
+    const res = json(body, 200, { 'Cache-Control': `public, max-age=${NEWS_FRESH_S}` });
+    ctx.waitUntil(cache.put(freshKey, res.clone()));
+    ctx.waitUntil(cache.put(lastGoodKey, json(body, 200, { 'Cache-Control': 'public, max-age=86400' })));
+    return res;
+  } catch {
+    const old = await cache.match(lastGoodKey);
+    if (old) {
+      const b = (await old.json()) as { items: NewsItem[]; fetchedAt: number };
+      const res = json({ symbol, items: b.items.filter((i) => i.time >= now - NEWS_WINDOW), fetchedAt: b.fetchedAt, stale: true },
+        200, { 'Cache-Control': 'public, max-age=30' });
+      ctx.waitUntil(cache.put(freshKey, res.clone())); // do not hammer a source that is down
+      return res;
+    }
+    return json({ symbol, items: [], error: 'The news source did not answer' });
+  }
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (req.method !== 'GET') return json({ error: 'Only GET is supported' }, 405);
     if (url.pathname === '/history') return history(url, env, ctx);
+    if (url.pathname === '/news') return news(url, env, ctx);
     if (url.pathname === '/live' || url.pathname === '/health') {
       return env.RELAY.get(env.RELAY.idFromName('main')).fetch(req);
     }
     if (url.pathname === '/') {
-      return json({ name: 'eleven-eleven-feed', symbols: SYMBOLS, routes: ['/history', '/live', '/health'] });
+      return json({ name: 'eleven-eleven-feed', symbols: SYMBOLS, routes: ['/history', '/live', '/health', '/news'] });
     }
     return json({ error: 'Not found' }, 404);
   },
