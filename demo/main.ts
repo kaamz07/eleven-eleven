@@ -1,3 +1,449 @@
+// The demo page. It owns the feed and the controls; the chart only ever sees `chart.update(...)`.
+// Uses nothing but the public interface from `src/index.ts`.
 import { createChart } from '../src/index.ts';
+import type {
+  Candle, Chart, ChartType, FeedStatus, TickEvent, Timeframe, UpdateEvent, UpdateOutcome, UpdateResult,
+} from '../src/index.ts';
+import { createFeed } from './feed.ts';
+import { DEFAULT_SYMBOL, RELAY_URL, SYMBOLS } from './config.ts';
 
-createChart(document.getElementById('chart')!);
+interface Stats { fps: number; drawMs: number; candlesStored: number; candlesDrawn: number }
+type Source = 'real' | 'test';
+
+const MINUTE = 60_000;
+const TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
+const TYPES: { id: ChartType; label: string }[] = [
+  { id: 'candles', label: 'Candles' }, { id: 'line', label: 'Line' }, { id: 'area', label: 'Area' },
+];
+/** How many one-minute candles to have loaded before a timeframe looks right. */
+const DEPTH: Record<Timeframe, number> = { '1m': 2000, '5m': 2000, '15m': 5000, '1h': 10000, '4h': 20000, '1d': 20000 };
+const MAX_LOADED = 20000; // the chart's own cap on stored candles
+const OUTCOMES: { id: UpdateOutcome; label: string }[] = [
+  { id: 'applied', label: 'Taken in' },
+  { id: 'merged', label: 'Merged into an older candle' },
+  { id: 'ignored-duplicate', label: 'Ignored: duplicate' },
+  { id: 'dropped-too-old', label: 'Dropped: too old' },
+  { id: 'gap-opened', label: 'Taken in, gap marked' },
+  { id: 'reconciled', label: 'Replaced by server history' },
+  { id: 'ignored-invalid', label: 'Rejected: not a price' },
+];
+const STATUS_TEXT: Record<FeedStatus, string> = {
+  connecting: 'Connecting', live: 'Live', delayed: 'Delayed', reconnecting: 'Reconnecting', offline: 'Offline',
+};
+
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const chartEl = $('chart');
+const statusEl = $('status');
+const statusText = $('status-text');
+const statusPrice = $('status-price');
+const notice = $('notice');
+const noticeText = $('notice-text');
+const panel = $('panel');
+const panelToggle = $<HTMLButtonElement>('panel-toggle');
+const testLog = $('test-log');
+const countsBody = document.querySelector('#counts tbody') as HTMLElement;
+
+const feed = createFeed({ relayUrl: RELAY_URL });
+let symbol: string = DEFAULT_SYMBOL;
+let timeframe: Timeframe = '1m';
+let chartType: ChartType = 'candles';
+let chart: Chart;
+let offView: () => void = () => {};
+let unsubscribe: () => void = () => {};
+
+let loadId = 0;            // goes up on every (re)load so late answers from an older load are thrown away
+let ready = false;         // history is on the chart, live prices may be applied
+let pending: TickEvent[] = [];
+let seed: Candle[] = [];   // the last real history we loaded, used to refill a recreated chart
+let oldest: number | undefined;
+let loaded = 0;
+let loadingOlder = false;
+let noMoreOlder = false;
+let historyError = '';
+
+let feedStatus: FeedStatus = 'connecting';
+let lastTick: TickEvent | undefined;
+let lastTickAt = 0;
+let tickStamps: number[] = [];
+let lostAt = 0;            // when live prices stopped, 0 while connected
+let dropUntil = 0;
+let testEvents = 0;
+const counts: Record<Source, Partial<Record<UpdateOutcome, number>>> = { real: {}, test: {} };
+
+// ---------- chart ----------
+
+function mountChart(): void {
+  chart = createChart(chartEl, { type: chartType, timeframe });
+  offView = chart.on('view', (v) => {
+    if (oldest !== undefined && v.from < oldest + (v.to - v.from) * 0.25) void loadOlder(2000);
+  });
+  chart.update({ type: 'status', status: feedStatus });
+}
+
+function apply(event: UpdateEvent, source: Source, tally?: Partial<Record<UpdateOutcome, number>>): UpdateResult {
+  const result = chart.update(event);
+  if (result.outcome !== 'status') {
+    counts[source][result.outcome] = (counts[source][result.outcome] ?? 0) + 1;
+    if (tally) tally[result.outcome] = (tally[result.outcome] ?? 0) + 1;
+    if (source === 'test') testEvents++;
+    dirty = true;
+  }
+  return result;
+}
+
+// ---------- real data ----------
+
+async function loadReal(): Promise<void> {
+  const id = ++loadId;
+  ready = false;
+  pending = [];
+  oldest = undefined;
+  loaded = 0;
+  noMoreOlder = false;
+  loadingOlder = false;
+  historyError = '';
+  lastTick = undefined;
+  testEvents = 0;
+  counts.real = {};
+  counts.test = {};
+  dirty = true;
+  unsubscribe();
+  const forSymbol = symbol;
+  unsubscribe = feed.subscribe(forSymbol, (e) => onTick(e));
+  let candles: Candle[];
+  try {
+    candles = await feed.history(forSymbol, { count: 2000 });
+  } catch {
+    if (id !== loadId) return;
+    historyError = 'Could not load price history. Retrying';
+    renderStatus();
+    setTimeout(() => { if (id === loadId) void loadReal(); }, 3000);
+    return;
+  }
+  if (id !== loadId) return;
+  seed = candles;
+  chart.setHistory(candles);
+  oldest = candles[0]?.time;
+  loaded = candles.length;
+  ready = true;
+  for (const e of pending) apply(e, 'real');
+  pending = [];
+  renderStatus();
+  void ensureDepth();
+}
+
+async function loadOlder(count: number): Promise<void> {
+  if (!ready || loadingOlder || noMoreOlder || oldest === undefined || loaded >= MAX_LOADED) return;
+  const id = loadId;
+  loadingOlder = true;
+  try {
+    const older = await feed.history(symbol, { before: oldest, count: Math.min(count, MAX_LOADED - loaded) });
+    if (id !== loadId) return;
+    if (older.length === 0) { noMoreOlder = true; return; }
+    chart.prependHistory(older);
+    oldest = older[0].time;
+    loaded += older.length;
+  } catch {
+    // Leave it: the next scroll to the left edge tries again.
+  } finally {
+    if (id === loadId) loadingOlder = false;
+  }
+}
+
+/** Longer candles need more minutes loaded. Fetch them quietly in the background. */
+async function ensureDepth(): Promise<void> {
+  const id = loadId;
+  while (id === loadId && ready && !noMoreOlder && loaded < DEPTH[timeframe]) {
+    if (loadingOlder) { await new Promise((r) => setTimeout(r, 200)); continue; }
+    const before = loaded;
+    await loadOlder(5000);
+    if (loaded === before) break;
+  }
+}
+
+function onTick(e: TickEvent): void {
+  lastTick = e;
+  lastTickAt = Date.now();
+  tickStamps.push(lastTickAt);
+  if (tickStamps.length > 120) tickStamps = tickStamps.slice(-60);
+  if (ready) apply(e, 'real'); else pending.push(e);
+  dirty = true;
+}
+
+/** After a reconnect: ask the server for the minutes we missed and let its record win. */
+async function reconcile(since: number): Promise<void> {
+  const id = loadId;
+  const minutes = Math.ceil((Date.now() - since) / MINUTE) + 3;
+  try {
+    const candles = await feed.history(symbol, { count: Math.min(5000, minutes) });
+    if (id !== loadId || !ready || candles.length === 0) return;
+    const r = apply({ type: 'reconcile', candles }, 'real');
+    say(`Back online. Asked the server for the last ${candles.length} minutes: ${r.replaced ?? 0} candles replaced or added.`);
+  } catch {
+    say('Back online, but the missed minutes could not be fetched. Press "Reload real data".');
+  }
+}
+
+feed.onStatus((s) => {
+  const was = feedStatus;
+  feedStatus = s;
+  if (chart) chart.update({ type: 'status', status: s });
+  const down = s === 'reconnecting' || s === 'offline';
+  if (down && !lostAt && lastTickAt) lostAt = lastTickAt;
+  if (s === 'live' && lostAt && was !== 'live') {
+    const since = lostAt;
+    lostAt = 0;
+    dropUntil = 0;
+    void reconcile(since);
+  }
+  renderStatus();
+});
+
+// ---------- controls ----------
+
+function segment<T extends string>(host: HTMLElement, items: { id: T; label: string }[], current: () => T, pick: (id: T) => void): () => void {
+  const buttons = items.map((it) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = it.label;
+    b.addEventListener('click', () => { pick(it.id); sync(); });
+    host.appendChild(b);
+    return b;
+  });
+  const sync = (): void => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(items[i].id === current())));
+  sync();
+  return sync;
+}
+
+segment($('symbols'), SYMBOLS.map((s) => ({ id: s as string, label: s })), () => symbol, (s) => {
+  if (s === symbol) return;
+  symbol = s;
+  chart.setHistory([]);
+  void loadReal();
+});
+segment($('timeframes'), TIMEFRAMES.map((t) => ({ id: t, label: t })), () => timeframe, (t) => {
+  timeframe = t;
+  chart.setTimeframe(t);
+  void ensureDepth();
+});
+segment($('types'), TYPES, () => chartType, (t) => {
+  chartType = t;
+  chart.setOptions({ type: t });
+});
+
+panelToggle.addEventListener('click', () => {
+  panel.hidden = !panel.hidden;
+  panelToggle.setAttribute('aria-expanded', String(!panel.hidden));
+  chart.resize();
+});
+$('reload').addEventListener('click', reloadReal);
+$('notice-reload').addEventListener('click', reloadReal);
+
+function reloadReal(): void {
+  say('Reloaded real data. The chart shows only real prices again.');
+  chart.setHistory([]);
+  void loadReal();
+}
+
+// ---------- stress tests ----------
+
+const running = new Set<string>();
+const TESTS: Record<string, () => Promise<void> | void> = {
+  duplicates() {
+    const t = needTick(); if (!t) return;
+    const tally = {};
+    for (let i = 0; i < 50; i++) apply({ type: 'tick', time: t.time, price: t.price }, 'test', tally);
+    say(`Sent the latest real price again 50 times. ${summary(tally)}`);
+  },
+
+  late() {
+    const t = needTick(); if (!t) return;
+    const tally = {};
+    for (let k = 1; k <= 20; k++) {
+      apply({ type: 'tick', time: t.time - k * MINUTE, price: wobble(t.price, 0.001) }, 'test', tally);
+    }
+    apply({ type: 'tick', time: t.time - 60 * 24 * 60 * MINUTE, price: t.price }, 'test', tally);
+    say(`Sent 20 test prices stamped 1 to 20 minutes ago and one stamped 60 days ago. ${summary(tally)}`);
+  },
+
+  async drop() {
+    dropUntil = Date.now() + 20_000;
+    feed.simulateDrop(20_000);
+    say('Connection closed on purpose. It reconnects in 20 seconds, then the missed minutes come from the server.');
+    renderStatus();
+    await sleep(20_500);
+  },
+
+  skip() {
+    const t = needTick(); if (!t) return;
+    const tally = {};
+    const now = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const r = apply({ type: 'tick', time: Math.max(t.time, now) + 6 * MINUTE, price: t.price }, 'test', tally);
+    say(`Sent one test price stamped 6 minutes ahead. ${r.gap ? `The chart marked ${r.gap.missing} missing minutes.` : summary(tally)}`);
+  },
+
+  async burst() {
+    const t = needTick(); if (!t) return;
+    const tally = {};
+    const perSecond = Math.max(1, liveRate()) * 10;
+    let price = t.price;
+    let sent = 0;
+    const start = performance.now();
+    await frames(10_000, (elapsed) => {
+      const due = Math.floor((elapsed / 1000) * perSecond);
+      for (; sent < due; sent++) {
+        price = wobble(price, 0.0001);
+        apply({ type: 'tick', time: Math.floor(Date.now() / MINUTE) * MINUTE, price }, 'test', tally);
+      }
+      if (sent % 20 === 0) say(`Sending test prices at ${Math.round(perSecond)} per second: ${sent} so far.`);
+    });
+    const secs = (performance.now() - start) / 1000;
+    say(`Sent ${sent} test prices in ${secs.toFixed(0)} seconds (${Math.round(sent / secs)} per second, 10 times the live rate). ${summary(tally)}`);
+  },
+
+  async resize() {
+    let n = 0;
+    await frames(3000, (elapsed) => {
+      const a = elapsed / 90;
+      chartEl.style.width = `${60 + 40 * Math.abs(Math.sin(a))}%`;
+      chartEl.style.height = `${60 + 40 * Math.abs(Math.cos(a * 1.3))}%`;
+      chart.resize();
+      n++;
+    });
+    chartEl.style.width = '';
+    chartEl.style.height = '';
+    chart.resize();
+    say(`Resized the chart ${n} times in 3 seconds, then put it back.`);
+  },
+
+  async timeframes() {
+    let n = 0;
+    let last = -1;
+    await frames(3000, (elapsed) => {
+      const step = Math.floor(elapsed / 60);
+      if (step === last) return;
+      last = step;
+      chart.setTimeframe(TIMEFRAMES[step % TIMEFRAMES.length]);
+      n++;
+    });
+    chart.setTimeframe(timeframe);
+    say(`Switched candle length ${n} times in 3 seconds, then back to ${timeframe}.`);
+  },
+
+  async recreate() {
+    for (let i = 0; i < 10; i++) {
+      offView();
+      chart.destroy();
+      mountChart();
+      chart.setHistory(seed);
+      await sleep(100);
+    }
+    const canvases = chartEl.querySelectorAll('canvas').length;
+    say(`Removed and rebuilt the chart 10 times. ${canvases} canvas left on the page. Real data reloaded.`);
+    await loadReal();
+  },
+};
+
+$('tests').addEventListener('click', (ev) => {
+  const btn = (ev.target as HTMLElement).closest('button');
+  const name = btn?.dataset.test;
+  if (!btn || !name || running.has(name)) return;
+  running.add(name);
+  btn.disabled = true;
+  Promise.resolve()
+    .then(() => TESTS[name]())
+    .catch(() => say('That test stopped early.'))
+    .then(() => { running.delete(name); btn.disabled = false; });
+});
+
+function needTick(): TickEvent | undefined {
+  if (!lastTick || !ready) say('Waiting for the first live price. Try again in a moment.');
+  return ready ? lastTick : undefined;
+}
+function wobble(price: number, by: number): number {
+  return +(price * (1 + (Math.random() - 0.5) * 2 * by)).toFixed(2);
+}
+function liveRate(): number {
+  const cutoff = Date.now() - 30_000;
+  const recent = tickStamps.filter((t) => t >= cutoff);
+  return recent.length / 30;
+}
+function sleep(ms: number): Promise<void> { return new Promise((r) => setTimeout(r, ms)); }
+function frames(ms: number, step: (elapsed: number) => void): Promise<void> {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const tick = (now: number): void => {
+      const elapsed = now - start;
+      step(Math.min(elapsed, ms));
+      if (elapsed < ms) requestAnimationFrame(tick); else resolve();
+    };
+    requestAnimationFrame(tick);
+  });
+}
+function summary(tally: Partial<Record<UpdateOutcome, number>>): string {
+  const parts = OUTCOMES.filter((o) => tally[o.id]).map((o) => `${tally[o.id]} ${o.label.toLowerCase()}`);
+  return parts.length ? `Result: ${parts.join(', ')}.` : '';
+}
+function say(text: string): void { testLog.textContent = text; }
+
+// ---------- what is shown ----------
+
+let dirty = true;
+const nf = new Intl.NumberFormat('en-US');
+
+function renderStatus(): void {
+  statusEl.dataset.state = feedStatus;
+  let text = STATUS_TEXT[feedStatus];
+  if (historyError) text = historyError;
+  else if (feedStatus === 'reconnecting' && dropUntil > Date.now()) text = `Reconnecting in ${Math.ceil((dropUntil - Date.now()) / 1000)} s (test)`;
+  else if (feedStatus === 'delayed' && lastTickAt) text = `Delayed: no new price for ${Math.round((Date.now() - lastTickAt) / 1000)} s`;
+  else if (!ready && feedStatus === 'live') text = 'Loading history';
+  if (statusText.textContent !== text) statusText.textContent = text;
+  const price = lastTick ? lastTick.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+  if (statusPrice.textContent !== price) statusPrice.textContent = price;
+}
+
+const countCells = OUTCOMES.map((o) => {
+  const tr = document.createElement('tr');
+  const name = document.createElement('td');
+  name.textContent = o.label;
+  const real = document.createElement('td');
+  const test = document.createElement('td');
+  tr.append(name, real, test);
+  countsBody.appendChild(tr);
+  return { id: o.id, real, test };
+});
+
+function renderCounts(): void {
+  for (const c of countCells) {
+    c.real.textContent = nf.format(counts.real[c.id] ?? 0);
+    c.test.textContent = nf.format(counts.test[c.id] ?? 0);
+  }
+  notice.hidden = testEvents === 0;
+  if (testEvents) noticeText.textContent = `The chart now includes ${nf.format(testEvents)} made-up test ${testEvents === 1 ? 'event' : 'events'}.`;
+  const wasHidden = noticeShown !== !notice.hidden;
+  noticeShown = !notice.hidden;
+  if (wasHidden) chart.resize();
+}
+let noticeShown = false;
+
+const readout = { fps: $('r-fps'), draw: $('r-draw'), stored: $('r-stored'), drawn: $('r-drawn') };
+function renderReadout(): void {
+  const s = (chart as Chart & { getStats?: () => Stats }).getStats?.();
+  readout.fps.textContent = s ? String(Math.round(s.fps)) : '–';
+  readout.draw.textContent = s ? `${s.drawMs.toFixed(1)} ms` : '–';
+  readout.stored.textContent = s ? nf.format(s.candlesStored) : '–';
+  readout.drawn.textContent = s ? nf.format(s.candlesDrawn) : '–';
+}
+
+setInterval(() => {
+  renderStatus();
+  renderReadout();
+  if (dirty) { dirty = false; renderCounts(); }
+}, 250);
+
+// ---------- start ----------
+
+mountChart();
+renderCounts();
+void loadReal();
