@@ -136,6 +136,9 @@ kbd { min-width: 22px; padding: 1px 6px; border-radius: 5px; background: var(--r
 .counts td:nth-child(2) { width: 56px; }
 :root[data-theme="light"] .counts td:nth-child(3), :root[data-theme="light"] .hint strong, :root[data-theme="light"] .notice { color: #9a6a00; }
 
+/* Beside the open sheet, not under it. */
+@media (min-width: 721px) and (max-width: 1180px) { #app.sheet-open .stack { padding-left: 400px; } }
+
 /* ---------- phone ---------- */
 @media (max-width: 720px) {
   :root { --dock: 110px; } /* timeframe row + dock */
@@ -156,11 +159,14 @@ kbd { min-width: 22px; padding: 1px 6px; border-radius: 5px; background: var(--r
   #app.news-open { --news: 38px; }
   .stack { bottom: calc(var(--dock) + var(--news) + env(safe-area-inset-bottom) + 52px); }
   .notice { font-size: 12px; }
-  .sheet { left: 10px; right: 10px; bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 6px); width: auto; max-height: 44%; }
+  .sheet { left: 10px; right: 10px; bottom: calc(var(--dock) + var(--news) + env(safe-area-inset-bottom) + 6px); width: auto; max-height: 40%; }
   /* While the sheet is open the chart shrinks to the space above it, so the live price stays in view. */
-  #app.sheet-open .chart-wrap { bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 44% + 8px); }
-  #app.sheet-open .stack { bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 44% + 40px); }
+  #app.sheet-open .chart-wrap { bottom: calc(var(--dock) + var(--news) + env(safe-area-inset-bottom) + 40% + 8px); }
+  #app.sheet-open .stack { bottom: calc(var(--dock) + var(--news) + env(safe-area-inset-bottom) + 40% + 40px); }
   #app.sheet-open .readout { display: none; }
+  /* The chart is short while the sheet is open: only the symbol and a smaller price stay over it. */
+  #app.sheet-open .change, #app.sheet-open .status { display: none; }
+  #app.sheet-open .price { font-size: 28px; margin-top: 8px; }
 }
 @media (hover: none) { .keys { display: none; } }
 

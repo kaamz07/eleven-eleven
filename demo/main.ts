@@ -23,6 +23,8 @@ const CANDLE_NAME: Record<Timeframe, string> = {
   '1m': '1 minute', '5m': '5 minute', '15m': '15 minute', '1h': '1 hour', '4h': '4 hour', '1d': '1 day',
 };
 const DAY = 24 * 60 * MINUTE;
+/** Height the chart needs under the price overlay to draw its "Since here" numbers. */
+const SINCE_ROOM = 235;
 /** How many one-minute candles to have loaded before a timeframe looks right. */
 const DEPTH: Record<Timeframe, number> = { '1m': 2000, '5m': 2000, '15m': 5000, '1h': 10000, '4h': 20000, '1d': 20000 };
 /** The price source publishes a finished minute roughly this long after it ends. */
@@ -127,7 +129,10 @@ function mountChart(): void {
 
 /** Page settings the chart follows: the theme, and room at the top for the price shown over it. */
 function styleChart(): void {
-  chart.setOptions({ theme, topInset: Math.round(head.offsetTop + head.offsetHeight + 8) });
+  // On a short chart there is no room below the price for the "Since here" numbers, so give the room back.
+  const below = head.offsetTop + head.offsetHeight + 8;
+  const topInset = chartEl.clientHeight - below >= SINCE_ROOM ? Math.round(below) : 0;
+  chart.setOptions({ theme, topInset });
 }
 
 function apply(event: UpdateEvent, source: Source, tally?: Partial<Record<UpdateOutcome, number>>): UpdateResult {
@@ -382,7 +387,9 @@ renderTheme();
 keysToggle.addEventListener('click', () => keysToggle.setAttribute('aria-expanded', String(keysToggle.getAttribute('aria-expanded') !== 'true')));
 keysToggle.addEventListener('blur', () => keysToggle.setAttribute('aria-expanded', 'false'));
 
-new ResizeObserver(() => { if (chart) styleChart(); }).observe(head);
+const sized = new ResizeObserver(() => { if (chart) styleChart(); });
+sized.observe(head);
+sized.observe($('chart-wrap'));
 
 $('reload').addEventListener('click', reloadReal);
 $('notice-reload').addEventListener('click', reloadReal);
@@ -619,8 +626,9 @@ function renderChange(): void {
     if (seed[lo].time <= cutoff && cutoff - seed[lo].time < 30 * MINUTE) then = seed[lo];
   }
   if (!lastTick || !then) { changeEl.className = 'change'; changeEl.textContent = '\u00a0'; return; }
-  const by = lastTick.price - then.close;
-  const pct = (by / then.close) * 100;
+  // The candle's opening price is the price at exactly that moment; its close is a minute later.
+  const by = lastTick.price - then.open;
+  const pct = (by / then.open) * 100;
   const sign = by > 0 ? '+' : by < 0 ? '\u2212' : '';
   changeEl.className = `change ${by >= 0 ? 'up' : 'down'}`;
   const html = `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1.5 9.5 8.5h-9z"/></svg><b>${sign}${Math.abs(pct).toFixed(2)}%</b><span>${sign}${money.format(Math.abs(by))} in the past 24 hours</span>`;
