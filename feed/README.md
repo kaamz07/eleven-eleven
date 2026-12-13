@@ -12,9 +12,14 @@ A small Cloudflare Worker that sits between the demo page and Twelve Data.
 |---|---|
 | `GET /history?symbol=BTC/USD&count=1000&before=<ms>` | `{ symbol, candles }`: one-minute candles, oldest first, times in milliseconds (UTC). `before` asks for candles strictly older than that time. `count` is 1 to 5000. |
 | `GET /live` (WebSocket) | Send `{"action":"subscribe","symbol":"BTC/USD"}`. Receive `{"type":"tick","symbol","time","price"}` for every raw price, and `{"type":"status","upstream":"live"}` when the relay's own connection changes. |
+| `GET /news?symbol=BTC/USD` | `{ symbol, items, fetchedAt }`: up to 20 headlines from the last 48 hours, newest first. Each item is `{ id, time, title, source, url }`, `time` in milliseconds. Shared for 3 minutes. If the news source is down: the last good list with `stale: true`, or `{ items: [], error }`. |
 | `GET /health` | What the relay is doing: connection state, browsers connected, prices passed on. |
 
 Symbols: `BTC/USD` and `ETH/USD`.
+
+## News
+
+Headlines come from [Context.dev](https://docs.context.dev/news/overview) News Search (`POST https://api.context.dev/v1/news/search`): a search for the exact word "Bitcoin" or "Ethereum", English only, published in the last 48 hours. The relay keeps only articles whose headline names the coin and whose publisher states a publish time, drops press releases and copies of the same story, and never guesses a time. The Context.dev key is a Worker secret.
 
 ## Deploy
 
@@ -22,6 +27,7 @@ Symbols: `BTC/USD` and `ETH/USD`.
 cd feed
 npx wrangler deploy
 npx wrangler secret put TWELVE_DATA_API_KEY
+npx wrangler secret put CONTEXT_DEV_API_KEY
 ```
 
 Needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the shell.

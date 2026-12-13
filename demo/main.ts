@@ -6,6 +6,8 @@ import type {
 } from '../src/index.ts';
 import { createFeed } from './feed.ts';
 import { DEFAULT_SYMBOL, RELAY_URL, SYMBOLS } from './config.ts';
+import { initNews } from './news.ts';
+import type { News } from './news.ts';
 
 type Source = 'real' | 'test';
 
@@ -52,6 +54,7 @@ let chartType: ChartType = 'candles';
 let chart: Chart;
 let offView: () => void = () => {};
 let offSince: () => void = () => {};
+let news: News | undefined;
 let unsubscribe: () => void = () => {};
 
 let loadId = 0;            // goes up on every (re)load so late answers from an older load are thrown away
@@ -86,6 +89,8 @@ function mountChart(): void {
   // The hint has done its job once a candle has been picked.
   offSince = chart.on('since', (info) => { if (info) tip.hidden = true; });
   chart.update({ type: 'status', status: feedStatus });
+  news?.destroy();
+  news = initNews({ chart, getSymbol: () => symbol, strip: $('news-strip'), relayUrl: RELAY_URL });
 }
 
 function apply(event: UpdateEvent, source: Source, tally?: Partial<Record<UpdateOutcome, number>>): UpdateResult {
@@ -257,6 +262,7 @@ segment($('symbols'), SYMBOLS.map((s) => ({ id: s as string, label: s })), () =>
   if (s === symbol) return;
   symbol = s;
   chart.setHistory([]);
+  news?.refresh();
   void loadReal();
 });
 segment($('timeframes'), TIMEFRAMES.map((t) => ({ id: t, label: t })), () => timeframe, (t) => {

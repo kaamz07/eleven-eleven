@@ -1,5 +1,6 @@
 # The price relay for the demo. Deploy with: npx wrangler deploy (from this folder).
 # The Twelve Data key is a Worker secret: npx wrangler secret put TWELVE_DATA_API_KEY
+# The Context.dev key (for /news) is a Worker secret too: npx wrangler secret put CONTEXT_DEV_API_KEY
 name = "eleven-eleven-feed"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
