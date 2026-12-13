@@ -85,3 +85,12 @@ A running log, in the order things happened. Each entry: the decision, the optio
 
 ## F. History arrives a minute or two behind live
 - Twelve Data's history ends a minute or two before the live stream begins, so a short "no data" band appears right after loading. It is honest, but it is noise. The demo fetches the latest candles again shortly after the first live price and hands them to `reconcile`, which fills the hole with real data.
+
+## G. The first finished version looked basic
+- First attempt: a plain toolbar, a chart and a footer. It worked, and the owner's verdict was "very basic".
+- Change: a second pass on look and feel. Inside the library: light and dark colour sets, an eased price scale, a new candle that slides in, a fade on switches, a pulse on each live price, high and low tags, keyboard control, and marker dots for headlines. All motion is a handful of plain numbers eased in the browser part and handed to the scene builder, so the core stays pure and the painter grew by only two methods (`circle`, `alpha`).
+- Rejected: copying components from 21st.dev. They are React and Tailwind; the brief forbids both. We rebuilt the ideas (gliding pill, rolling digits) by hand in the demo.
+- Gave up: about 2.5 KB of the size budget (12.6 to 15.1 KB gzipped, limit 30).
+
+## H. Volume bars with nothing to show
+- Volume bars are built and tested, but Twelve Data sends no volume for BTC/USD or ETH/USD. The chart draws them only when the data has volume, so the demo shows none. We did not invent volume to fill the space.

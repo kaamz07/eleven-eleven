@@ -1,6 +1,6 @@
 # Eleven Eleven
 
-A small real-time price chart, written from scratch. No framework, no chart library, zero runtime dependencies. 12.6 KB gzipped.
+A small real-time price chart, written from scratch. No framework, no chart library, zero runtime dependencies. 15.1 KB gzipped.
 
 **Live demo:** https://eleven-eleven-tau.vercel.app (real BTC/USD and ETH/USD prices from Twelve Data)
 **Drop-in examples:** https://eleven-eleven-tau.vercel.app/examples/
@@ -9,6 +9,9 @@ A small real-time price chart, written from scratch. No framework, no chart libr
 
 - Candles, line and area. Six timeframes built from one-minute data.
 - Drag to pan, wheel or pinch to zoom, flick to glide, crosshair that snaps to the nearest candle, "Back to live".
+- Keyboard: arrows step the crosshair, Shift+arrows pan, `+` and `-` zoom, Enter measures from a candle, Esc clears, L goes live.
+- Dark and light colour sets. High and low of the view are tagged. Volume bars when the data has volume.
+- Short easing everywhere it helps: the price scale glides, a new candle slides in, switches fade in. Off when the device asks for less motion.
 - Loads history, then takes about one live price per second per symbol with no flicker and no layout jump.
 - Every incoming event gets an explicit answer: applied, merged, duplicate, too old, gap, reconciled or invalid.
 - Memory is capped. Draws only when something changed; an idle chart does no work.
@@ -74,12 +77,13 @@ chart.destroy();
 | `prependHistory(candles)` | Adds older candles on the left without moving the view. |
 | `update(event)` | One entry point for `tick`, `candle`, `reconcile` and `status` events. Always returns what happened. |
 | `setTimeframe(tf)` | `'1m' '5m' '15m' '1h' '4h' '1d'`. Keeps the same moment in the middle of the view. |
-| `setOptions(partial)` | Type (`candles`, `line`, `area`), colours, font, decimals, time zone. |
+| `setOptions(partial)` | Type (`candles`, `line`, `area`), `theme` (`dark`, `light`), colours, font, decimals, time zone, `topInset`, `volume`, `highLow`, `motion`. |
 | `getView()` / `setView(range)` / `goLive()` | Read or set the visible time span; jump back to the newest candle. |
 | `setAnchor(time \| null)` / `getSince()` | Start, clear or read a "Since here" measurement. |
+| `setMarkers(markers)` | Dots on the time axis for moments worth pointing at (the demo uses them for headlines). Tapping one measures "Since here" from it. |
 | `describe()` | The chart in one plain sentence. |
 | `getStats()` | Candles in memory and drawn, last draw time, frames drawn, a count per update outcome. |
-| `on(name, handler)` | `crosshair`, `view`, `gap`, `status`, `since`. Returns a function that removes the handler. |
+| `on(name, handler)` | `crosshair`, `view`, `gap`, `status`, `since`, `marker`. Returns a function that removes the handler. |
 | `resize()` | Only needed if the element's size changes in a way the browser cannot observe. |
 | `destroy()` | Removes everything the chart added. |
 
@@ -133,7 +137,7 @@ The short version (full table with examples in [docs/UPDATE_RULES.md](docs/UPDAT
 ## Tests
 
 ```
-npm test          # 44 tests in plain Node, no browser
+npm test          # 50 tests in plain Node, no browser
 npm run typecheck
 npm run build     # prints the bundle size and fails over 30 KB gzipped
 ```
@@ -146,8 +150,8 @@ npm run build     # prints the bundle size and fails over 30 KB gzipped
 
 | File | Raw | Gzipped |
 |---|---|---|
-| `dist/eleven-eleven.esm.js` | 32.1 KB | 12.3 KB |
-| `dist/eleven-eleven.js` (plain script) | 32.6 KB | 12.6 KB |
+| `dist/eleven-eleven.esm.js` | 38.7 KB | 14.8 KB |
+| `dist/eleven-eleven.js` (plain script) | 39.2 KB | 15.1 KB |
 
 Budget: 30 KB gzipped.
 
@@ -157,7 +161,8 @@ Budget: 30 KB gzipped.
 
 ## Honest limits
 
-- One price series per chart. No indicators, no drawing tools, no volume bars.
+- One price series per chart. No indicators, no drawing tools.
+- Volume bars are drawn only when the data has volume. Twelve Data sends none for BTC/USD and ETH/USD, so the demo shows none.
 - Time axis is continuous clock time. Markets that close overnight would show the closed hours as a gap.
 - Larger timeframes are built from the one-minute candles in memory (20,000 by default, about 14 days), so `1d` shows at most that much.
 - Twelve Data stamps live prices to the minute, so order within a minute is arrival order.

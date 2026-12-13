@@ -57,7 +57,7 @@ History passed to `setHistory` must be at the base interval.
 
 ## Painter (`src/render/painter.ts`)
 
-`begin, rect, line, path, text, measureText, clip, unclip, end`. Logical pixels in, the painter handles screen sharpness.
+`begin, rect, line, path, circle, alpha, text, measureText, clip, unclip, end`. Logical pixels in, the painter handles screen sharpness.
 The core produces a flat list of drawing instructions; the painter draws them. A Flutter port writes one new painter.
 
 ## Demo feed (`demo/feed.ts`, owned by Helper 2)

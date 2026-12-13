@@ -24,14 +24,16 @@ Proof the core is clean: `npx tsc -p tsconfig.core.json --noEmit` compiles `src/
 | `Date` | Not used by the core. Times are numbers in ms; the calendar maths is in `scale.ts` |
 | Text width | Passed in as a function, so the core never measures text itself |
 
-## The painter: nine methods
+## The painter: eleven methods
 
 | `Painter` | `dart:ui` |
 |---|---|
 | `begin(w, h, background)` | `canvas.drawRect(Offset.zero & size, Paint()..color = background)` |
 | `rect` | `canvas.drawRect` |
 | `line` (with optional dashes) | `canvas.drawLine`; dashes by stepping along the line or with `Path` + `PathMetric` |
-| `path(points, stroke, fill)` | `Path()..moveTo..lineTo`, then `canvas.drawPath` |
+| `path(points, stroke, fill, fade?)` | `Path()..moveTo..lineTo`, then `canvas.drawPath`; `fade` is a `LinearGradient` shader on the fill paint |
+| `circle` | `canvas.drawCircle` |
+| `alpha(a)` | keep `a` and apply it to each paint's colour with `withOpacity` |
 | `text` | `TextPainter(text: TextSpan(...))..layout()..paint(canvas, offset)`, offset by alignment |
 | `measureText` | `TextPainter..layout()` then `.width` (cache by string) |
 | `clip` / `unclip` | `canvas.save(); canvas.clipRect(...)` / `canvas.restore()` |
@@ -49,6 +51,8 @@ Proof the core is clean: `npx tsc -p tsconfig.core.json --noEmit` compiles `src/
 | Mouse hover crosshair | `MouseRegion.onHover`; on touch, `onLongPressMoveUpdate` |
 | Tap to anchor "Since here" | `onTapUp` |
 | Glide after a flick | `Ticker` calling `momentumStep` from the core each frame |
+| Keyboard (arrows, +, -, Enter, Esc, L) | `Focus` + `onKeyEvent`, or `Shortcuts` and `Actions` |
+| Easing (price scale, slide, fade, pulse) | the same `Ticker`; the eased values are plain numbers handed to the scene builder |
 | `destroy()` | `State.dispose()` |
 | `aria-label` from `describe()` | `Semantics(label: ...)` |
 
