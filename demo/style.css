@@ -1,95 +1,176 @@
 :root {
   color-scheme: dark;
-  --bg: #0b0d10; --panel: #12151a; --line: #1e232b; --text: #d6dae0; --muted: #7d8794; --accent: #f5b83d;
+  --bg: #07080a; --raise: #111317; --raise-2: #1b1f25; --line: rgba(255, 255, 255, 0.08);
+  --text: #f2f4f6; --muted: #7d8794; --accent: #f5b83d; --on-accent: #17130a;
+  --up: #3ecf8e; --down: #f0616d;
+  --veil: rgba(7, 8, 10, 0.78); --shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --dock: 68px; /* room kept free under the chart for the dock row */
+  --news: 0px; /* and for the news line, while it is open */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fbfaf7; --raise: #ffffff; --raise-2: #f1efea; --line: rgba(10, 15, 25, 0.1);
+  --text: #0e1116; --muted: #68717d; --accent: #f5b83d; --on-accent: #17130a;
+  --up: #0f9f62; --down: #d63b4a;
+  --veil: rgba(251, 250, 247, 0.82); --shadow: 0 12px 40px rgba(20, 25, 35, 0.16);
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; overscroll-behavior: none; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-button { font: inherit; color: inherit; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+p, h1, h2, h3, dl, dd { margin: 0; }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; }
+svg .fill { fill: currentColor; stroke: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-#app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#app.news-open { --news: 34px; }
+#app { position: fixed; inset: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 
-.bar { display: flex; align-items: center; gap: 8px 16px; padding: 8px 16px; flex-wrap: wrap; }
-.bar.top { border-bottom: 1px solid var(--line); }
-.bar.bottom { border-top: 1px solid var(--line); justify-content: space-between; flex-wrap: nowrap; }
-.brand { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
-
-.seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-.seg button { background: none; border: 0; border-left: 1px solid var(--line); padding: 6px 10px; min-height: 32px; color: var(--muted); cursor: pointer; white-space: nowrap; }
-.seg button:first-child { border-left: 0; }
-.seg button:hover { color: var(--text); }
-.seg button[aria-pressed="true"] { color: var(--accent); background: var(--panel); }
-
-.btn { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; min-height: 32px; cursor: pointer; text-align: left; }
-.btn:hover { border-color: var(--muted); }
-.btn:disabled { color: var(--muted); cursor: default; border-color: var(--line); }
-.btn.accent { color: var(--accent); border-color: var(--accent); background: none; }
-.btn.wide { width: 100%; text-align: center; }
-.btn[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-
-.status { margin: 0 0 0 auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.status .price { color: var(--text); font-weight: 600; }
-.dot { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--muted); flex: none; }
-.status[data-state="live"] .dot { background: var(--accent); border-color: var(--accent); }
-.status[data-state="live"] #status-text { color: var(--text); }
-.status[data-state="delayed"] .dot { border-color: var(--accent); }
-.status[data-state="connecting"] .dot, .status[data-state="reconnecting"] .dot { animation: blink 1s steps(2) infinite; }
-@keyframes blink { 50% { opacity: 0.2; } }
-
-.notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--accent); }
-
-.stage { flex: 1; min-height: 0; display: flex; }
-.chart-wrap { flex: 1; min-width: 0; min-height: 0; position: relative; }
+/* The chart fills the window. Everything else floats over it. */
+.chart-wrap { position: absolute; inset: 0 0 calc(var(--dock) + var(--news) + env(safe-area-inset-bottom)) 0; }
 #chart { position: absolute; left: 0; top: 0; width: 100%; height: 100%; touch-action: none; }
 
-.tip { position: absolute; left: 12px; bottom: 36px; margin: 0; padding: 3px 8px; border-radius: 6px; background: rgba(11, 13, 16, 0.8); color: var(--muted); font-size: 12px; pointer-events: none; }
+/* ---------- top left: symbol, price, change, status ---------- */
+.head { position: absolute; z-index: 1; left: 20px; top: 16px; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+.head .pills { pointer-events: auto; }
+/* A soft shade behind the price so it stays readable when candles pass under it. */
+.head::before { content: ""; position: absolute; z-index: -1; inset: -16px -90px -28px -20px; background: radial-gradient(ellipse at 30% 40%, var(--bg) 35%, transparent 72%); opacity: 0.85; }
+.price { margin-top: 14px; font-size: 60px; line-height: 1; font-weight: 650; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; transition: color 300ms ease-out; }
+.price.up { color: var(--up); transition-duration: 0ms; }
+.price.down { color: var(--down); transition-duration: 0ms; }
+.digits { display: inline-flex; white-space: pre; }
+.digit { position: relative; display: inline-block; overflow: hidden; height: 1em; line-height: 1; }
+.digit > span { display: block; }
+.digit > .out { position: absolute; left: 0; top: 0; }
+.change { margin-top: 10px; display: flex; align-items: center; gap: 6px; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--muted); min-height: 20px; }
+.change b { font-weight: 600; }
+.change.up b { color: var(--up); }
+.change.down b { color: var(--down); }
+.change svg { width: 10px; height: 10px; stroke: none; fill: currentColor; }
+.change.up svg { color: var(--up); }
+.change.down svg { color: var(--down); transform: rotate(180deg); }
+.status { margin-top: 6px; display: flex; align-items: center; gap: 8px; color: var(--muted); font: 12px/1.4 var(--mono); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex: none; }
+.status[data-state="live"] .dot { background: var(--accent); animation: pulse 2s ease-in-out infinite; }
+.status[data-state="delayed"] .dot { background: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.status[data-state="connecting"] .dot, .status[data-state="reconnecting"] .dot { animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.25; } }
 
-.panel { width: 320px; flex: none; border-left: 1px solid var(--line); padding: 12px 16px 16px; overflow-y: auto; background: var(--bg); }
-.panel h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
-.panel h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-.hint { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+/* ---------- pill groups with one gliding highlight ---------- */
+.tools { position: absolute; z-index: 1; right: 84px; top: 16px; display: flex; gap: 10px; pointer-events: none; }
+.tools .pills { pointer-events: auto; }
+.pills { position: relative; display: inline-flex; padding: 3px; border-radius: 999px; background: var(--veil); box-shadow: inset 0 0 0 1px var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.pills button { position: relative; z-index: 1; min-width: 36px; height: 28px; padding: 0 11px; border-radius: 999px; color: var(--muted); font-size: 12.5px; font-weight: 550; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; transition: color 160ms ease-out, transform 120ms ease-out; }
+@media (hover: hover) { .pills button:hover { color: var(--text); } }
+.pills button:active { transform: scale(0.94); }
+.pills button[aria-pressed="true"] { color: var(--on-accent); }
+.pills.icons button { padding: 0 8px; }
+.pills.icons svg { width: 17px; height: 17px; }
+.glide { position: absolute; left: 0; top: 3px; height: 28px; width: 0; border-radius: 999px; background: var(--accent); transition: transform 220ms var(--ease), width 220ms var(--ease); }
+.glide.still { transition: none; }
+
+/* ---------- bottom row: readout and dock ---------- */
+.readout { position: absolute; left: 20px; bottom: calc(env(safe-area-inset-bottom) + 25px); font: 11px/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.readout .short { display: none; }
+.dock { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 10px); transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: 16px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); }
+.dock > button, .dock > a, .keys > button { position: relative; width: 40px; height: 38px; border-radius: 11px; display: grid; place-items: center; color: var(--muted); text-decoration: none; transition: color 160ms ease-out, background-color 160ms ease-out, transform 120ms ease-out; }
+@media (hover: hover) { .dock > button:hover, .dock > a:hover, .keys > button:hover { color: var(--text); background: var(--raise-2); } }
+.dock > button:active, .dock > a:active, .keys > button:active { transform: scale(0.92); }
+.dock [aria-pressed="true"], .dock [aria-expanded="true"] { color: var(--on-accent); background: var(--accent); }
+.dock [aria-pressed="true"]:hover, .dock [aria-expanded="true"]:hover { color: var(--on-accent); background: var(--accent); }
+.dock .sep { width: 1px; height: 20px; margin: 0 5px; background: var(--line); }
+.keys { position: relative; display: block; }
+
+/* Tooltips: the label of an icon button, shown on hover or keyboard focus. */
+[data-tip]::after, .pop { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translate(-50%, 4px); opacity: 0; visibility: hidden; pointer-events: none; padding: 5px 9px; border-radius: 8px; background: var(--raise-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); font-size: 12px; font-weight: 500; white-space: nowrap; transition: opacity 150ms ease-out, transform 150ms ease-out, visibility 0s linear 150ms; }
+[data-tip]::after { content: attr(data-tip); }
+@media (hover: hover) {
+  [data-tip]:hover::after, .keys:hover .pop { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+}
+[data-tip]:focus-visible::after, .keys:focus-within .pop, .keys > [aria-expanded="true"] + .pop { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+.pop { padding: 10px 12px; display: grid; gap: 7px; }
+.pop div { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.pop dt { display: flex; gap: 4px; }
+.pop dd { color: var(--muted); }
+kbd { min-width: 22px; padding: 1px 6px; border-radius: 5px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); font: 11px/1.6 var(--mono); text-align: center; }
+
+/* ---------- small messages stacked just above the dock ---------- */
+.stack { position: absolute; left: 0; right: 0; bottom: calc(var(--dock) + var(--news) + env(safe-area-inset-bottom) + 34px); display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 12px; pointer-events: none; }
+.stack > * { pointer-events: auto; max-width: 100%; }
+.toast { padding: 7px 14px; border-radius: 999px; background: var(--veil); box-shadow: inset 0 0 0 1px var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: var(--muted); font-size: 12.5px; animation: rise 180ms var(--ease); }
+#tip { pointer-events: none; }
+.notice { display: flex; align-items: center; gap: 12px; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.link { color: var(--text); font-weight: 600; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+#news-strip { position: absolute; left: 0; right: 0; bottom: calc(var(--dock) + env(safe-area-inset-bottom)); border-top: 0; background: none; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* ---------- stress tests sheet ---------- */
+.sheet { position: absolute; z-index: 2; left: 20px; bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 12px); width: 360px; max-height: calc(100% - var(--dock) - 200px); overflow-y: auto; padding: 14px 16px 16px; border-radius: 16px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); animation: sheet 200ms var(--ease); }
+.sheet.leaving { animation: sheet-out 160ms ease-in forwards; }
+@keyframes sheet { from { opacity: 0; transform: translateY(16px); } }
+@keyframes sheet-out { to { opacity: 0; transform: translateY(16px); } }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.sheet h2 { font-size: 14px; font-weight: 600; }
+.sheet h3 { margin: 16px 0 6px; font: 11px/1.4 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 500; }
+.close { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
+.close:hover { color: var(--text); background: var(--raise-2); }
+.close svg { width: 16px; height: 16px; }
+.hint { margin-bottom: 12px; color: var(--muted); font-size: 12px; }
 .hint strong { color: var(--accent); font-weight: 600; }
 .tests { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.tests .btn { font-size: 13px; padding: 6px 10px; }
-.log { margin: 10px 0 0; min-height: 2.8em; font-size: 12px; color: var(--text); }
+.btn { background: var(--raise-2); box-shadow: inset 0 0 0 1px var(--line); border-radius: 10px; padding: 8px 10px; min-height: 34px; font-size: 12.5px; text-align: left; transition: background-color 160ms ease-out, transform 120ms ease-out, color 160ms ease-out; }
+.btn:hover { box-shadow: inset 0 0 0 1px var(--muted); }
+.btn:active { transform: scale(0.97); }
+.btn:disabled { color: var(--muted); cursor: default; box-shadow: inset 0 0 0 1px var(--line); transform: none; }
+.btn.accent { color: var(--on-accent); background: var(--accent); box-shadow: none; font-weight: 600; }
+.btn.wide { width: 100%; text-align: center; }
+.log { margin-top: 10px; min-height: 2.8em; font-size: 12px; }
 .counts { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-bottom: 14px; }
-.counts th, .counts td { padding: 4px 0; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; }
+.counts th, .counts td { padding: 5px 0; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; }
 .counts th:first-child, .counts td:first-child { text-align: left; color: var(--muted); }
 .counts thead th { color: var(--muted); }
 .counts td:nth-child(3) { color: var(--accent); width: 56px; }
 .counts td:nth-child(2) { width: 56px; }
+:root[data-theme="light"] .counts td:nth-child(3), :root[data-theme="light"] .hint strong, :root[data-theme="light"] .notice { color: #9a6a00; }
 
-.readout { display: flex; gap: 20px; margin: 0; font-variant-numeric: tabular-nums; min-width: 0; }
-.readout div { display: flex; flex-direction: column; min-width: 56px; }
-.readout dt { color: var(--muted); font-size: 11px; white-space: nowrap; }
-.readout dd { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; }
+/* Beside the open sheet, not under it. */
+@media (min-width: 721px) and (max-width: 1180px) { #app.sheet-open .stack { padding-left: 400px; } }
 
-.links { display: flex; gap: 16px; margin-left: auto; font-size: 13px; }
-.links a { color: var(--muted); text-decoration: none; padding: 6px 0; }
-.links a:hover { color: var(--text); text-decoration: underline; }
-.links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
+/* ---------- phone ---------- */
 @media (max-width: 720px) {
-  .bar { padding: 6px 10px; gap: 6px 8px; }
-  .brand { font-size: 14px; }
-  .status { font-size: 13px; }
-  .seg button { padding: 6px 9px; }
-  .brand { order: 1; }
-  .status { order: 2; min-height: 24px; }
-  #symbols { order: 3; }
-  #types { order: 4; margin-left: auto; }
-  #timeframes { flex: 1 1 100%; order: 5; }
-  #timeframes button { flex: 1; padding: 6px 0; }
-  .stage { flex-direction: column; }
-  .panel { width: auto; border-left: 0; border-top: 1px solid var(--line); max-height: 44%; padding: 10px; }
-  .bar.bottom { flex-wrap: wrap; }
-  .links { order: 3; flex: 1 1 100%; justify-content: center; gap: 24px; margin: -2px 0; font-size: 12px; }
-  .links a { padding: 2px 0; }
-  .tip { left: 8px; bottom: 32px; }
-  .readout { gap: 12px; }
-  .readout div { min-width: 0; }
-  .readout dt { font-size: 10px; }
-  .readout dd { font-size: 13px; }
-  .notice { padding: 6px 10px; font-size: 12px; }
+  :root { --dock: 110px; } /* timeframe row + dock */
+  .head { left: 14px; top: 12px; }
+  .price { margin-top: 12px; font-size: 40px; }
+  .change { margin-top: 8px; font-size: 13px; }
+  .tools { right: 12px; top: 12px; left: 12px; justify-content: flex-end; }
+  /* The timeframe pills move to their own full-width row above the dock. */
+  #timeframes { position: fixed; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 62px); display: flex; }
+  #timeframes button { flex: 1; min-width: 0; padding: 0; height: 30px; }
+  #timeframes .glide { height: 30px; }
+  .dock { left: 10px; right: 10px; transform: none; justify-content: space-between; bottom: calc(env(safe-area-inset-bottom) + 8px); }
+  .dock > button, .dock > a, .keys > button { width: 44px; height: 40px; }
+  .dock .sep { display: none; }
+  .readout { left: 14px; bottom: calc(var(--dock) + var(--news) + env(safe-area-inset-bottom) + 30px); font-size: 10px; }
+  .readout .long { display: none; }
+  .readout .short { display: inline; }
+  #app.news-open { --news: 38px; }
+  .stack { bottom: calc(var(--dock) + var(--news) + env(safe-area-inset-bottom) + 52px); }
+  .notice { font-size: 12px; }
+  .sheet { left: 10px; right: 10px; bottom: calc(var(--dock) + var(--news) + env(safe-area-inset-bottom) + 6px); width: auto; max-height: 40%; }
+  /* While the sheet is open the chart shrinks to the space above it, so the live price stays in view. */
+  #app.sheet-open .chart-wrap { bottom: calc(var(--dock) + var(--news) + env(safe-area-inset-bottom) + 40% + 8px); }
+  #app.sheet-open .stack { bottom: calc(var(--dock) + var(--news) + env(safe-area-inset-bottom) + 40% + 40px); }
+  #app.sheet-open .readout { display: none; }
+  /* The chart is short while the sheet is open: only the symbol and a smaller price stay over it. */
+  #app.sheet-open .change, #app.sheet-open .status { display: none; }
+  #app.sheet-open .price { font-size: 28px; margin-top: 8px; }
 }
+@media (hover: none) { .keys { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+.pop .note { color: var(--muted); font-size: 11px; }
