@@ -3,7 +3,11 @@
 import type { Chart } from '../src/index.ts';
 
 export interface NewsItem { id: string; time: number; title: string; source: string; url: string }
-export interface NewsOptions { chart: Chart; getSymbol: () => string; strip: HTMLElement; relayUrl: string }
+export interface NewsOptions {
+  chart: Chart; getSymbol: () => string; strip: HTMLElement; relayUrl: string;
+  /** How many days of headlines to ask for: 2 (default), 14 or 60. */
+  days?: number;
+}
 export interface News { refresh(): void; setOpen(open: boolean): void; destroy(): void }
 
 const EVERY = 3 * 60_000;
@@ -148,7 +152,7 @@ export function initNews(opts: NewsOptions): News {
     abort = typeof AbortController === 'function' ? new AbortController() : null;
     let next: NewsItem[] | null = null;
     try {
-      const r = await fetch(`${base}/news?symbol=${encodeURIComponent(symbol)}`, { signal: abort?.signal });
+      const r = await fetch(`${base}/news?symbol=${encodeURIComponent(symbol)}${opts.days && opts.days !== 2 ? `&days=${opts.days}` : ''}`, { signal: abort?.signal });
       const body = (await r.json()) as { items?: NewsItem[]; error?: string };
       if (r.ok && Array.isArray(body.items) && !(body.error && !body.items.length)) {
         next = body.items.filter((i) => i && i.id && i.url && i.title && Number.isFinite(i.time));

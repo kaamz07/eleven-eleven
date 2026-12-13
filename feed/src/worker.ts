@@ -7,7 +7,7 @@
 //   POST /mcp                the same, as an MCP server for AI clients (see mcp.ts)
 //   GET /symbols             the markets on offer
 //   GET /health              what the relay is doing right now
-//   GET /news?symbol=BTC/USD headlines from the last two days (Context.dev News Search)
+//   GET /news?symbol=BTC/USD headlines from the last two days (Context.dev News Search); &days=14 or 60 for a longer look back
 //   GET /agent?symbol=BTC/USD&timeframe=1m&candles=120   the chart as data, for software and AI agents (see agent.ts)
 
 import { agent } from './agent.ts';
@@ -121,7 +121,13 @@ interface NewsArticle {
   source?: { name?: string; domain?: string };
 }
 
-const NEWS_WINDOW = 48 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** How far back /news can look, in days. Two days is the default; the longer ones are for hourly and daily charts. */
+const NEWS_DAYS = [2, 14, 60];
+/** On a long look back, keep at most this many stories per day so one busy day cannot fill the list. */
+const NEWS_PER_DAY = 2;
+/** A long look back is asked for in slices this long, so old days get as fair a search as recent ones. */
+const NEWS_SLICE_DAYS: Record<number, number> = { 2: 2, 14: 7, 60: 10 };
 const NEWS_FRESH_S = 180;
 const NEWS_MAX = 20;
 /** What to search for, and the words a headline must contain to count as being about that coin. */
@@ -162,13 +168,16 @@ function sourceName(a: NewsArticle): string {
   return name || (a.source?.domain ?? '').replace(/^www\./, '');
 }
 
-function pickNews(articles: NewsArticle[], words: RegExp, now: number): NewsItem[] {
+function pickNews(articles: NewsArticle[], words: RegExp, now: number, days: number): NewsItem[] {
   const seen = new Set<string>();
   const items: NewsItem[] = [];
+  const long = days > 2;
+  const perDay = new Map<number, number>();
+  // Two days: newest first. Longer: keep the source's own order (best match first) while choosing, so each day keeps its main stories.
   const sorted = articles
     .map((a) => ({ a, time: a.published_at ? Date.parse(a.published_at) : NaN }))
-    .filter((x) => Number.isFinite(x.time) && x.time <= now + 60_000 && x.time >= now - NEWS_WINDOW)
-    .sort((x, y) => y.time - x.time);
+    .filter((x) => Number.isFinite(x.time) && x.time <= now + 60_000 && x.time >= now - days * DAY_MS);
+  if (!long) sorted.sort((x, y) => y.time - x.time);
   for (const { a, time } of sorted) {
     if (!a.id || !a.url || !a.title || !/^https?:\/\//.test(a.url)) continue;
     if (a.type && a.type !== 'editorial') continue; // no press releases
@@ -179,40 +188,56 @@ function pickNews(articles: NewsArticle[], words: RegExp, now: number): NewsItem
     if (a.story_id) keys.push(`s:${a.story_id}`);
     if (keys.some((k) => seen.has(k))) continue;
     for (const k of keys) seen.add(k);
+    if (long) {
+      const day = Math.floor(time / DAY_MS);
+      const n = perDay.get(day) ?? 0;
+      if (n >= NEWS_PER_DAY) continue;
+      perDay.set(day, n + 1);
+    }
     items.push({ id: a.id.slice(0, 16), time, title, source, url: a.url });
   }
-  return items.slice(0, NEWS_MAX);
+  return long ? items.sort((x, y) => y.time - x.time).slice(0, days * NEWS_PER_DAY) : items.slice(0, NEWS_MAX);
 }
 
 async function news(url: URL, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
   const symbol = url.searchParams.get('symbol') ?? 'BTC/USD';
   const topic = NEWS_TOPICS[symbol];
   if (!topic) return json({ error: `Unknown symbol. Use one of: ${SYMBOLS.join(', ')}` }, 400);
+  const days = Number(url.searchParams.get('days') ?? 2);
+  if (!NEWS_DAYS.includes(days)) return json({ error: `"days" must be one of: ${NEWS_DAYS.join(', ')}` }, 400);
+  const window = days * DAY_MS;
 
   // Two copies in the shared cache: a fresh one (3 minutes) that answers most requests,
   // and a "last good" one (a day) to fall back on when the news source does not answer.
   const cache = (caches as unknown as { default: Cache }).default;
-  const freshKey = new Request(`https://cache.local/news?s=${symbol}`);
-  const lastGoodKey = new Request(`https://cache.local/news-last-good?s=${symbol}`);
+  const freshKey = new Request(`https://cache.local/news?v=3&s=${symbol}&d=${days}`);
+  const lastGoodKey = new Request(`https://cache.local/news-last-good?v=3&s=${symbol}&d=${days}`);
   const hit = await cache.match(freshKey);
   if (hit) return hit;
 
   const now = Date.now();
   try {
-    const r = await fetch('https://api.context.dev/v1/news/search', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${env.CONTEXT_DEV_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        searchBy: { type: 'natural_language', query: topic.query },
-        filterBy: { articleLanguage: ['en'], date: { from: now - NEWS_WINDOW } },
-        limit: 100,
-      }),
-    });
-    if (!r.ok) throw new Error(String(r.status));
-    const data = (await r.json()) as { data?: NewsArticle[] };
-    if (!Array.isArray(data.data)) throw new Error('shape');
-    const body = { symbol, items: pickNews(data.data, topic.words, now), fetchedAt: now };
-    const res = json(body, 200, { 'Cache-Control': `public, max-age=${NEWS_FRESH_S}` });
+    const slice = NEWS_SLICE_DAYS[days]! * DAY_MS;
+    const ask = async (from: number, to: number | null): Promise<NewsArticle[]> => {
+      const r = await fetch('https://api.context.dev/v1/news/search', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.CONTEXT_DEV_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          searchBy: { type: 'natural_language', query: topic.query },
+          filterBy: { articleLanguage: ['en'], date: to === null ? { from } : { from, to } },
+          limit: 100,
+        }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      const got = (await r.json()) as { data?: NewsArticle[] };
+      if (!Array.isArray(got.data)) throw new Error('shape');
+      return got.data;
+    };
+    const asks: Promise<NewsArticle[]>[] = [];
+    for (let to = now; to > now - window; to -= slice) asks.push(ask(Math.max(now - window, to - slice), to === now ? null : to));
+    const data = { data: (await Promise.all(asks)).flat() };
+    const body = { symbol, items: pickNews(data.data, topic.words, now, days), fetchedAt: now };
+    const res = json(body, 200, { 'Cache-Control': `public, max-age=${days > 2 ? NEWS_FRESH_S * 5 : NEWS_FRESH_S}` });
     ctx.waitUntil(cache.put(freshKey, res.clone()));
     ctx.waitUntil(cache.put(lastGoodKey, json(body, 200, { 'Cache-Control': 'public, max-age=86400' })));
     return res;
@@ -220,7 +245,7 @@ async function news(url: URL, env: Env, ctx: { waitUntil(p: Promise<unknown>): v
     const old = await cache.match(lastGoodKey);
     if (old) {
       const b = (await old.json()) as { items: NewsItem[]; fetchedAt: number };
-      const res = json({ symbol, items: b.items.filter((i) => i.time >= now - NEWS_WINDOW), fetchedAt: b.fetchedAt, stale: true },
+      const res = json({ symbol, items: b.items.filter((i) => i.time >= now - window), fetchedAt: b.fetchedAt, stale: true },
         200, { 'Cache-Control': 'public, max-age=30' });
       ctx.waitUntil(cache.put(freshKey, res.clone())); // do not hammer a source that is down
       return res;

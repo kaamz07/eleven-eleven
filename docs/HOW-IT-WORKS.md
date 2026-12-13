@@ -340,7 +340,7 @@ The same thing, as a [Model Context Protocol](https://modelcontextprotocol.io) s
 | `GET /symbols` | The symbols the demo offers, with name and kind (crypto, forex, metal, stock, ETF) |
 | `GET /history?symbol=&before=&count=` | One-minute candles, oldest first (Twelve Data `time_series`) |
 | `GET /live` (WebSocket) | Live prices for the symbols you subscribe to |
-| `GET /news?symbol=` | Headlines from the last two days (Context.dev News Search) |
+| `GET /news?symbol=` | Headlines from the last two days (Context.dev News Search). Add `&days=14` or `&days=60` to look further back; the demo does this on hourly and daily charts |
 | `GET /agent?symbol=…` | The chart as data (section 13) |
 | `GET /health` | What the relay is doing right now |
 

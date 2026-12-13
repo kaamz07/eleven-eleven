@@ -153,7 +153,8 @@ function mountChart(): void {
   styleChart();
   chart.update({ type: 'status', status: feedStatus });
   news?.destroy();
-  news = initNews({ chart, getSymbol: () => symbol, strip: $('news-strip'), relayUrl: RELAY_URL });
+  // Headlines reach as far back as the candles are long: two days on minutes, two weeks on hours, two months on days.
+  news = initNews({ chart, getSymbol: () => symbol, strip: $('news-strip'), relayUrl: RELAY_URL, days: baseMs === DAY ? 60 : baseMs === HOUR ? 14 : 2 });
   showNews(newsOpen);
 }
 
