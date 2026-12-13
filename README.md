@@ -1,8 +1,10 @@
 # Eleven Eleven
 
-A small real-time price chart, written from scratch. No framework, no chart library, zero runtime dependencies. 15.1 KB gzipped.
+A small real-time price chart, written from scratch. No framework, no chart library, zero runtime dependencies. 16.5 KB gzipped.
 
-**Live demo:** https://eleven-eleven-tau.vercel.app (real BTC/USD and ETH/USD prices from Twelve Data)
+**Live demo:** https://eleven-eleven-tau.vercel.app (real prices from Twelve Data: crypto, forex, gold, stocks and ETFs)
+**For AI agents:** https://eleven-eleven-feed.mohamedkamil2000.workers.dev/agent?symbol=BTC/USD (the chart as data)
+**How it works:** [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) · [slides (PDF)](docs/HOW-IT-WORKS.pdf)
 **Drop-in examples:** https://eleven-eleven-tau.vercel.app/examples/
 
 ## What it does
@@ -12,6 +14,8 @@ A small real-time price chart, written from scratch. No framework, no chart libr
 - Keyboard: arrows step the crosshair, Shift+arrows pan, `+` and `-` zoom, Enter measures from a candle, Esc clears, L goes live.
 - Dark and light colour sets. High and low of the view are tagged. Volume bars when the data has volume.
 - Short easing everywhere it helps: the price scale glides, a new candle slides in, switches fade in. Off when the device asks for less motion.
+- Indicators worked out on the fly: moving average, exponential average, Bollinger bands, RSI.
+- Readable by software and AI agents: `chart.read()` in the page, `GET /agent` on the relay.
 - Loads history, then takes about one live price per second per symbol with no flicker and no layout jump.
 - Every incoming event gets an explicit answer: applied, merged, duplicate, too old, gap, reconciled or invalid.
 - Memory is capped. Draws only when something changed; an idle chart does no work.
@@ -77,11 +81,12 @@ chart.destroy();
 | `prependHistory(candles)` | Adds older candles on the left without moving the view. |
 | `update(event)` | One entry point for `tick`, `candle`, `reconcile` and `status` events. Always returns what happened. |
 | `setTimeframe(tf)` | `'1m' '5m' '15m' '1h' '4h' '1d'`. Keeps the same moment in the middle of the view. |
-| `setOptions(partial)` | Type (`candles`, `line`, `area`), `theme` (`dark`, `light`), colours, font, decimals, time zone, `topInset`, `volume`, `highLow`, `motion`. |
+| `setOptions(partial)` | Type (`candles`, `line`, `area`), `theme` (`dark`, `light`), colours, font, decimals, time zone, `topInset`, `volume`, `highLow`, `motion`, `indicators`, `historyGapNote`. |
 | `getView()` / `setView(range)` / `goLive()` | Read or set the visible time span; jump back to the newest candle. |
 | `setAnchor(time \| null)` / `getSince()` | Start, clear or read a "Since here" measurement. |
 | `setMarkers(markers)` | Dots on the time axis for moments worth pointing at (the demo uses them for headlines). Tapping one measures "Since here" from it. |
 | `describe()` | The chart in one plain sentence. |
+| `read()` | What is on screen, as data: price, change, high, low, trend, indicator values, gaps. |
 | `getStats()` | Candles in memory and drawn, last draw time, frames drawn, a count per update outcome. |
 | `on(name, handler)` | `crosshair`, `view`, `gap`, `status`, `since`, `marker`. Returns a function that removes the handler. |
 | `resize()` | Only needed if the element's size changes in a way the browser cannot observe. |
@@ -103,6 +108,7 @@ Full types: [src/core/types.ts](src/core/types.ts). The fixed agreement the demo
 │   scale      time↔x, price↔y, axis steps, zoom, glide     │
 │   state      what is in view, following live or not       │
 │   since, describe   the two features, as plain functions  │
+│   indicators, read  averages, bands, RSI; chart as data   │
 │   scene      turns all of the above into a flat list of   │
 │              "draw this rectangle / line / text"          │
 └──────────────────────────────────────────────────────────┘
@@ -119,9 +125,30 @@ Full types: [src/core/types.ts](src/core/types.ts). The fixed agreement the demo
 └──────────────────────────────────────────────────────────┘
 ```
 
-The core never touches the page. Moving to Flutter means rewriting `src/render/canvas.ts` (72 lines) and `src/web/chart.ts` (about 370 lines); the rest translates line for line. See [docs/PORTING.md](docs/PORTING.md).
+The core never touches the page. Moving to Flutter means rewriting `src/render/canvas.ts` (about 90 lines) and `src/web/chart.ts` (about 480 lines); the rest translates line for line. See [docs/PORTING.md](docs/PORTING.md).
 
 Raw data stays private inside the chart: nothing is put on `window`, in attributes or in page text.
+
+## Indicators
+
+```ts
+chart.setOptions({ indicators: [
+  { kind: 'sma', period: 20 },
+  { kind: 'ema', period: 50 },
+  { kind: 'bollinger', period: 20, width: 2 },
+  { kind: 'rsi', period: 14 },   // drawn in its own strip
+] });
+```
+
+Each is worked out for the candles in view plus a short run-up, every time the chart draws. Nothing is stored, so nothing can fall out of step with live prices. Lines break at gaps. Values under the crosshair are in the readout and in the `crosshair` event.
+
+## For AI agents
+
+```
+GET https://eleven-eleven-feed.mohamedkamil2000.workers.dev/agent?symbol=BTC/USD&timeframe=5m&candles=48
+```
+
+Returns price, change, high, low, average, trend, indicator values, gaps, recent headlines and one plain sentence. Add `format=text` for the sentence alone, `since=<ms>` for "Since here" numbers. `feed/src/agent.ts` runs `src/core` on the server, so the page and the agent share one implementation. In the page, `chart.read()` returns the same shape for whatever is on screen.
 
 ## The update rules
 
@@ -137,12 +164,12 @@ The short version (full table with examples in [docs/UPDATE_RULES.md](docs/UPDAT
 ## Tests
 
 ```
-npm test          # 51 tests in plain Node, no browser
+npm test          # 58 tests in plain Node, no browser
 npm run typecheck
 npm run build     # prints the bundle size and fails over 30 KB gzipped
 ```
 
-- `test/core.test.ts`: update rules, memory cap, timeframes, scales, view, gaps, since here, the drawing list.
+- `test/core.test.ts`: update rules, memory cap, timeframes, scales, view, gaps, since here, indicators, the chart as data, the agent endpoint, the drawing list.
 - `test/leak.test.ts`: creates and destroys the chart 200 times against a fake page that counts every listener, observer, timer and frame. All counts return to zero.
 - The demo's **Stress tests** panel does the same live: duplicates, late prices, a 20-second disconnect, a 5-minute hole, 10× speed, rapid resize, rapid timeframe switching, destroy and recreate. Made-up test events are labelled on screen, and one button reloads real data.
 
@@ -150,19 +177,19 @@ npm run build     # prints the bundle size and fails over 30 KB gzipped
 
 | File | Raw | Gzipped |
 |---|---|---|
-| `dist/eleven-eleven.esm.js` | 38.7 KB | 14.8 KB |
-| `dist/eleven-eleven.js` (plain script) | 39.2 KB | 15.1 KB |
+| `dist/eleven-eleven.esm.js` | 42.4 KB | 16.2 KB |
+| `dist/eleven-eleven.js` (plain script) | 42.8 KB | 16.5 KB |
 
 Budget: 30 KB gzipped.
 
 ## The demo's data
 
-`feed/` is a small Cloudflare Worker that keeps the Twelve Data key on the server, holds one upstream connection, and passes prices on. `demo/feed.ts` connects to it and calls `chart.update`. The library knows nothing about either.
+`feed/` is a small Cloudflare Worker that keeps the Twelve Data and Context.dev keys on the server, holds one upstream connection, and passes prices on. It also serves headlines (`/news`), the symbol list (`/symbols`) and the chart as data for AI agents (`/agent`). `demo/feed.ts` connects to it and calls `chart.update`. The library knows nothing about either.
 
 ## Honest limits
 
-- One price series per chart. No indicators, no drawing tools.
-- Volume bars are drawn only when the data has volume. Twelve Data sends none for BTC/USD and ETH/USD, so the demo shows none.
+- One price series per chart. Four indicators; no drawing tools.
+- Volume bars are drawn only when the data has volume. Twelve Data sends it for stocks and ETFs, and none for crypto and forex pairs.
 - Time axis is continuous clock time. Markets that close overnight would show the closed hours as a gap.
 - Larger timeframes are built from the one-minute candles in memory (20,000 by default, about 14 days), so `1d` shows at most that much.
 - Twelve Data stamps live prices to the minute, so order within a minute is arrival order.
@@ -172,6 +199,6 @@ Budget: 30 KB gzipped.
 
 ## More
 
-[DECISIONS.md](DECISIONS.md) · [RESEARCH.md](RESEARCH.md) · [docs/UPDATE_RULES.md](docs/UPDATE_RULES.md) · [docs/PORTING.md](docs/PORTING.md)
+[docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) · [DECISIONS.md](DECISIONS.md) · [RESEARCH.md](RESEARCH.md) · [docs/UPDATE_RULES.md](docs/UPDATE_RULES.md) · [docs/PORTING.md](docs/PORTING.md)
 
 MIT licence.

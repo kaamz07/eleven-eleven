@@ -94,3 +94,12 @@ A running log, in the order things happened. Each entry: the decision, the optio
 
 ## H. Volume bars with nothing to show
 - Volume bars are built and tested, but Twelve Data sends no volume for BTC/USD or ETH/USD. The chart draws them only when the data has volume, so the demo shows none. We did not invent volume to fill the space.
+
+## I. We had read the brief but not the event page
+- First attempt: built to the GitHub brief only. It fit, but the event page also asks for a chart "for people and AI agents", indicators drawn on the fly, and Twelve Data's range of markets. We had two crypto pairs, no indicators, and a self-description that only lived inside the page.
+- Change, in three parts:
+  - **Agents:** `chart.read()` returns what is on screen as data, and the relay's `GET /agent` returns the same shape for any symbol. The relay imports `src/core` and runs it on the server, so there is one implementation, and it doubles as proof that the core needs no browser.
+  - **Indicators:** moving average, exponential average, Bollinger bands and RSI. Worked out for the view only, every draw, and never stored, so they cannot fall out of step with live prices. A test checks "view only" equals "everything". Lines break at gaps.
+  - **Symbols:** a searchable picker across crypto, forex, gold, stocks and ETFs. Markets that are shut say "Market closed" and show their last real candle; nothing is replayed or faked.
+- Rejected: keeping indicator values in the store (a second thing to keep in sync on every late price); a separate agent implementation on the server (two answers that can drift); squeezing closed hours out of the time axis (a bigger change than the day allowed, and the gap is honest).
+- Gave up: about 1.4 KB more of the size budget (15.1 to 16.5 KB gzipped, limit 30).
