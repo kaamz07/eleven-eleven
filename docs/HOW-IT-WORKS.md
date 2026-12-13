@@ -279,7 +279,7 @@ GET https://eleven-eleven-feed.mohamedkamil2000.workers.dev/agent?symbol=BTC/USD
 ```jsonc
 {
   "symbol": "BTC/USD", "timeframe": "5m", "fresh": true, "ageMs": 97662,
-  "summary": "BTC/USD. 5 min candles, 13 Dec 06:35 to 13 Dec 10:30. Price 47,805.87, down 1.58% across this view, between 47,710.00 and 48,688.00. Trend across this span: down. RSI(14) is 23.1. Prices are current. 3 headlines in this span; newest: …",
+  "summary": "BTC/USD. 5 min candles, 13 Dec 06:35 to 13 Dec 10:30. Price 47,805.87, down 1.58% across this view, between 47,710.00 and 48,688.00. Trend across this span: down. RSI(14) is 23.1. Prices are current. 3 headlines since this span began; newest: …",
   "reading": {
     "price": 47805.87, "open": 48574.08, "change": -768.21, "changePct": -1.58,
     "high": { "price": 48688, "time": 1797147600000 },
@@ -402,7 +402,7 @@ The whole public interface is in the [README](../README.md#public-interface). Wo
 |---|---|
 | Library size | 16.9 KB gzipped (budget 30 KB) |
 | Runtime dependencies | 0 |
-| Tests | 58, in plain Node |
+| Tests | 59, in plain Node |
 | Candles in memory | 20,000 by default (about 14 days of minutes), fixed |
 | Draw cost | Follows candles on screen, not candles stored |
 | Work when idle | None |
