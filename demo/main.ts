@@ -351,6 +351,7 @@ function showPanel(open: boolean): void {
 }
 panelToggle.addEventListener('click', () => showPanel(panelToggle.getAttribute('aria-expanded') !== 'true'));
 $('panel-close').addEventListener('click', () => showPanel(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden && panel.contains(document.activeElement)) showPanel(false); });
 
 // News: one line of headlines above the dock. Open to start with on a wide screen, closed on a phone.
 function showNews(open: boolean): void {
@@ -626,9 +627,10 @@ function renderChange(): void {
     if (seed[lo].time <= cutoff && cutoff - seed[lo].time < 30 * MINUTE) then = seed[lo];
   }
   if (!lastTick || !then) { changeEl.className = 'change'; changeEl.textContent = '\u00a0'; return; }
-  // The candle's opening price is the price at exactly that moment; its close is a minute later.
-  const by = lastTick.price - then.open;
-  const pct = (by / then.open) * 100;
+  // The price at that moment: the open of the candle that starts there, or the last close before it.
+  const base = then.time === lastTick.time - DAY ? then.open : then.close;
+  const by = lastTick.price - base;
+  const pct = (by / base) * 100;
   const sign = by > 0 ? '+' : by < 0 ? '\u2212' : '';
   changeEl.className = `change ${by >= 0 ? 'up' : 'down'}`;
   const html = `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1.5 9.5 8.5h-9z"/></svg><b>${sign}${Math.abs(pct).toFixed(2)}%</b><span>${sign}${money.format(Math.abs(by))} in the past 24 hours</span>`;
