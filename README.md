@@ -157,9 +157,9 @@ The same thing, as a [Model Context Protocol](https://modelcontextprotocol.io) s
 
 ```json
 { "mcpServers": { "eleven-eleven": { "url": "https://eleven-eleven-feed.mohamedkamil2000.workers.dev/mcp" } } }
+```
 
 The demo has the same instructions behind the sparkle button in the dock ("For AI agents"), with copy buttons.
-```
 
 | Tool | Returns |
 |---|---|
