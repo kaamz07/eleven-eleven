@@ -26,7 +26,10 @@
   <div class="chart-wrap" id="chart-wrap"><div id="chart"></div></div>
 
   <header class="head" id="head">
-    <div class="pills" id="symbols" role="group" aria-label="Symbol"></div>
+    <button type="button" class="symbol" id="symbol-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="picker">
+      <span id="symbol-name"></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+    </button>
     <p class="price" id="price"><span class="sr" id="price-text"></span><span class="digits" id="price-digits" aria-hidden="true">&nbsp;</span></p>
     <p class="change" id="change">&nbsp;</p>
     <p class="status" id="status" role="status" aria-live="polite">
@@ -38,6 +41,18 @@
   <div class="tools" id="tools">
     <div class="pills" id="timeframes" role="group" aria-label="Candle length"></div>
     <div class="pills icons" id="types" role="group" aria-label="Chart type"></div>
+  </div>
+
+  <!-- The market picker: a small box under the symbol on a wide screen, a sheet from the bottom on a phone. -->
+  <div class="picker" id="picker" hidden>
+    <div class="picker-shade" id="picker-shade"></div>
+    <div class="picker-box" role="dialog" aria-label="Choose a market">
+      <label class="picker-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+        <input type="text" id="picker-search" role="combobox" aria-expanded="true" aria-controls="picker-list" aria-autocomplete="list" aria-label="Search markets" placeholder="Search markets" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+      </label>
+      <div class="picker-list" id="picker-list" role="listbox" aria-label="Markets"></div>
+    </div>
   </div>
 
   <aside class="sheet" id="panel" hidden aria-label="Stress tests">

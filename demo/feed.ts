@@ -29,6 +29,8 @@ export function createFeed({ relayUrl }: { relayUrl: string }): Feed {
   let attempts = 0;
   let upstreamLive = false;
   let lastTickAt = 0;
+  let lastHeardAt = 0; // anything at all from the relay, prices or its answers to our pings
+  let pingAt = 0;
   let holdUntil = 0; // simulateDrop: do not reconnect before this time
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let quietTimer: ReturnType<typeof setInterval> | undefined;
@@ -54,12 +56,13 @@ export function createFeed({ relayUrl }: { relayUrl: string }): Feed {
     sock.onopen = () => {
       if (ws !== sock) return;
       for (const symbol of listeners.keys()) send({ action: 'subscribe', symbol });
-      lastTickAt = Date.now(); // start the silence clock, so a connection that never sends a price is also replaced
+      lastTickAt = lastHeardAt = pingAt = Date.now(); // start the silence clock, so a connection that never answers is also replaced
     };
     sock.onmessage = (m) => {
       if (ws !== sock) return;
       let d: { type?: string; symbol?: string; time?: number; price?: number; upstream?: string };
       try { d = JSON.parse(String(m.data)); } catch { return; }
+      lastHeardAt = Date.now();
       if (d.type === 'tick' && d.symbol && typeof d.time === 'number' && typeof d.price === 'number') {
         everConnected = true;
         attempts = 0;
@@ -75,6 +78,8 @@ export function createFeed({ relayUrl }: { relayUrl: string }): Feed {
         // The relay tells us about its own connection to the price source.
         upstreamLive = d.upstream === 'live';
         if (!upstreamLive && d.upstream === 'reconnecting' && everConnected) setStatus('reconnecting');
+        // Connected all the way to the price source. A closed market sends no prices, so do not wait for one.
+        if (upstreamLive && status !== 'delayed') { everConnected = true; attempts = 0; setStatus('live'); }
       }
     };
     sock.onclose = () => {
@@ -107,10 +112,11 @@ export function createFeed({ relayUrl }: { relayUrl: string }): Feed {
     if (quietTimer !== undefined) return;
     quietTimer = setInterval(() => {
       if (!ws || ws.readyState !== WebSocket.OPEN || !lastTickAt) return;
-      const quiet = Date.now() - lastTickAt;
-      if (status === 'live' && quiet > QUIET_MS) setStatus('delayed');
-      // A connection that says it is open but has been silent for a minute is treated as dead.
-      if (quiet > 60_000) { dropSocket(); lastTickAt = 0; setStatus('reconnecting'); scheduleRetry(); }
+      const now = Date.now();
+      if (status === 'live' && now - lastTickAt > QUIET_MS) setStatus('delayed');
+      // A quiet market is not a dead line: ask the relay to answer, and only a minute with no answer at all is treated as dead.
+      if (now - pingAt > 20_000) { pingAt = now; send({ action: 'ping' }); }
+      if (now - lastHeardAt > 60_000) { dropSocket(); lastTickAt = 0; setStatus('reconnecting'); scheduleRetry(); }
     }, 1000);
   }
 

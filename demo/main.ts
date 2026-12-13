@@ -5,7 +5,8 @@ import type {
   Candle, Chart, ChartType, FeedStatus, TickEvent, Timeframe, UpdateEvent, UpdateOutcome, UpdateResult,
 } from '../src/index.ts';
 import { createFeed } from './feed.ts';
-import { DEFAULT_SYMBOL, RELAY_URL, SYMBOLS } from './config.ts';
+import { DEFAULT_SYMBOL, KIND_NAME, MARKETS, RELAY_URL } from './config.ts';
+import type { Kind, Market } from './config.ts';
 import { initNews } from './news.ts';
 import { initIndicators } from './indicators.ts';
 import type { News } from './news.ts';
@@ -24,6 +25,10 @@ const CANDLE_NAME: Record<Timeframe, string> = {
   '1m': '1 minute', '5m': '5 minute', '15m': '15 minute', '1h': '1 hour', '4h': '4 hour', '1d': '1 day',
 };
 const DAY = 24 * 60 * MINUTE;
+/** A market that does not trade all week counts as closed once its newest candle is this old and no live price has come. */
+const CLOSED_AFTER = 5 * MINUTE;
+/** A hole this long between two candles is the end of one trading day and the start of the next. */
+const SESSION_BREAK = 4 * 60 * MINUTE;
 /** Height the chart needs under the price overlay to draw its "Since here" numbers. */
 const SINCE_ROOM = 235;
 /** How many one-minute candles to have loaded before a timeframe looks right. */
@@ -69,14 +74,27 @@ const tip = $('tip');
 const countsBody = document.querySelector('#counts tbody') as HTMLElement;
 
 // What the big price shows now. Declared before the feed starts, because the feed reports its status at once.
-const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** The market to open with: the one named in the address (?symbol=AAPL), else the last one picked here, else Bitcoin. */
+function firstMarket(): Market {
+  const find = (v: string | null): Market | undefined => {
+    const want = (v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return want ? MARKETS.find((m) => m.symbol.replace('/', '') === want) : undefined;
+  };
+  let saved: string | null = null;
+  try { saved = localStorage.getItem('eleven-symbol'); } catch { /* private mode */ }
+  return find(new URLSearchParams(location.search).get('symbol')) ?? find(saved) ?? MARKETS.find((m) => m.symbol === DEFAULT_SYMBOL)!;
+}
+const priceFormat = (m: Market): Intl.NumberFormat => new Intl.NumberFormat('en-US', { minimumFractionDigits: m.decimals, maximumFractionDigits: m.decimals });
+let market = firstMarket();
+let money = priceFormat(market);
+const dayTime = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 let shownPrice = '';
 let shownValue = 0;
 let tint = 0;
 
 const feed = createFeed({ relayUrl: RELAY_URL });
 let theme: 'light' | 'dark' = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-let symbol: string = DEFAULT_SYMBOL;
+let symbol: string = market.symbol;
 let timeframe: Timeframe = '1m';
 let chartType: ChartType = 'candles';
 let chart: Chart;
@@ -135,7 +153,8 @@ function styleChart(): void {
   // On a short chart there is no room below the price for the "Since here" numbers, so give the room back.
   const below = head.offsetTop + head.offsetHeight + 8;
   const topInset = chartEl.clientHeight - below >= SINCE_ROOM ? Math.round(below) : 0;
-  chart.setOptions({ theme, topInset, indicators: indicators.current() });
+  // A market that shuts has honest holes overnight and at weekends: say so on them.
+  chart.setOptions({ theme, topInset, indicators: indicators.current(), priceDecimals: market.decimals, historyGapNote: market.always ? 'missing in history' : 'market closed' });
 }
 
 function apply(event: UpdateEvent, source: Source, tally?: Partial<Record<UpdateOutcome, number>>): UpdateResult {
@@ -240,7 +259,7 @@ function onTick(e: TickEvent): void {
  * from live prices with the server's exact one.
  */
 async function syncFinished(): Promise<void> {
-  if (!ready || syncing || !serverNewest) return;
+  if (!ready || syncing || !serverNewest || isClosed()) return; // a closed market has nothing new to fetch
   const now = Date.now();
   if (!backOnline && now < serverNewest + 2 * MINUTE + PUBLISH_DELAY) return; // nothing new can exist yet
   const id = loadId;
@@ -254,6 +273,10 @@ async function syncFinished(): Promise<void> {
     let replaced = 0;
     if (candles.length) {
       replaced = apply({ type: 'reconcile', candles }, 'real').replaced ?? 0;
+      // Keep our own copy of history in step, so the header price and its change follow the newest finished candle.
+      const have = seed.length ? seed[seed.length - 1].time : 0;
+      const fresh = candles.filter((c) => c.time > have);
+      if (fresh.length) { seed = seed.concat(fresh); dirty = true; }
       // The minute of the newest live price keeps its live close in the chart, so do not tick it off
       // as settled until a newer price has arrived: the next check then replaces it with the server's.
       const settled = Math.min(candles[candles.length - 1].time, (lastTick ? lastTick.time : Infinity) - MINUTE);
@@ -319,13 +342,139 @@ function pills<T extends string>(host: HTMLElement, items: { id: T; label: strin
   }).observe(host);
 }
 
-pills($('symbols'), SYMBOLS.map((s) => ({ id: s as string, label: s })), () => symbol, (s) => {
-  if (s === symbol) return;
-  symbol = s;
+// ---------- market picker ----------
+
+const symbolButton = $<HTMLButtonElement>('symbol-button');
+const picker = $('picker');
+const pickerSearch = $<HTMLInputElement>('picker-search');
+const pickerList = $('picker-list');
+const KINDS: Kind[] = ['crypto', 'forex', 'metal', 'stock', 'etf'];
+let options: HTMLElement[] = [];
+let active = -1;
+let pickerClosing = 0;
+
+function setSymbol(m: Market): void {
+  if (m.symbol === symbol) return;
+  market = m;
+  symbol = m.symbol;
+  money = priceFormat(m);
+  try { localStorage.setItem('eleven-symbol', symbol); } catch { /* private mode: the choice lasts for this visit only */ }
+  const url = new URL(location.href);
+  url.searchParams.set('symbol', symbol.replace('/', ''));
+  history.replaceState(null, '', url);
+  $('symbol-name').textContent = symbol;
+  chart.setAnchor(null);
   chart.setHistory([]);
+  styleChart();
   news?.refresh();
   void loadReal();
+}
+
+function listMarkets(): void {
+  const words = pickerSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const plain = (t: string): string => t.toLowerCase();
+  const found = MARKETS.filter((m) => {
+    const hay = `${plain(m.symbol)} ${plain(m.symbol.replace('/', ''))} ${plain(m.name)} ${plain(KIND_NAME[m.kind])}`;
+    return words.every((w) => hay.includes(w));
+  });
+  pickerList.textContent = '';
+  options = [];
+  for (const kind of KINDS) {
+    const group = found.filter((m) => m.kind === kind);
+    if (!group.length) continue;
+    const h = document.createElement('h3');
+    h.textContent = KIND_NAME[kind];
+    pickerList.appendChild(h);
+    for (const m of group) {
+      const row = document.createElement('div');
+      row.id = `market-${m.symbol.replace('/', '-')}`;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(m.symbol === symbol));
+      row.dataset.symbol = m.symbol;
+      const b = document.createElement('b');
+      b.textContent = m.symbol;
+      const name = document.createElement('span');
+      name.textContent = m.name;
+      row.append(b, name);
+      pickerList.appendChild(row);
+      options.push(row);
+    }
+  }
+  if (!options.length) {
+    const none = document.createElement('p');
+    none.className = 'none';
+    none.textContent = 'No market matches that.';
+    pickerList.appendChild(none);
+  }
+  // Start on the current market while nothing is typed, otherwise on the best match.
+  const current = options.findIndex((o) => o.dataset.symbol === symbol);
+  mark(words.length || current < 0 ? 0 : current);
+}
+
+function mark(i: number): void {
+  options[active]?.classList.remove('on');
+  active = options.length ? (i + options.length) % options.length : -1;
+  const on = options[active];
+  if (on) {
+    on.classList.add('on');
+    on.scrollIntoView({ block: 'nearest' });
+    pickerSearch.setAttribute('aria-activedescendant', on.id);
+  } else pickerSearch.removeAttribute('aria-activedescendant');
+}
+
+function showPicker(open: boolean, refocus = true): void {
+  clearTimeout(pickerClosing);
+  symbolButton.setAttribute('aria-expanded', String(open));
+  if (open) {
+    picker.classList.remove('leaving');
+    picker.hidden = false;
+    pickerSearch.value = '';
+    listMarkets();
+    // On a touch screen do not raise the keyboard over the list; a tap on the box does that.
+    if (!matchMedia('(pointer: coarse)').matches) pickerSearch.focus();
+  } else if (!picker.hidden) {
+    picker.classList.add('leaving');
+    pickerClosing = window.setTimeout(() => { picker.hidden = true; picker.classList.remove('leaving'); }, calm.matches ? 0 : 140);
+    if (refocus) symbolButton.focus();
+  }
+}
+
+function choose(row: HTMLElement | undefined): void {
+  const m = MARKETS.find((x) => x.symbol === row?.dataset.symbol);
+  if (!m) return;
+  showPicker(false);
+  setSymbol(m);
+}
+
+$('symbol-name').textContent = symbol;
+// On phones the keyboard can cover the bottom of the page without resizing it: lift the sheet above it.
+const vv = window.visualViewport;
+if (vv) {
+  const lift = (): void => { picker.style.setProperty('--keyboard', `${Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))}px`); };
+  vv.addEventListener('resize', lift);
+  vv.addEventListener('scroll', lift);
+}
+symbolButton.addEventListener('click', () => showPicker(picker.hidden || picker.classList.contains('leaving')));
+$('picker-shade').addEventListener('pointerdown', () => showPicker(false, false));
+pickerSearch.addEventListener('input', listMarkets);
+pickerList.addEventListener('click', (e) => choose((e.target as HTMLElement).closest<HTMLElement>('[role="option"]') ?? undefined));
+pickerList.addEventListener('pointermove', (e) => {
+  const i = options.indexOf((e.target as HTMLElement).closest<HTMLElement>('[role="option"]') as HTMLElement);
+  if (i >= 0 && i !== active && e.pointerType === 'mouse') { options[active]?.classList.remove('on'); active = i; options[i].classList.add('on'); }
 });
+picker.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') mark(active + 1);
+  else if (e.key === 'ArrowUp') mark(active - 1);
+  else if (e.key === 'Home') mark(0);
+  else if (e.key === 'End') mark(options.length - 1);
+  else if (e.key === 'Enter') choose(options[active]);
+  else if (e.key === 'Escape') showPicker(false);
+  else if (e.key === 'Tab') showPicker(false, false);
+  else return;
+  if (e.key !== 'Tab') e.preventDefault();
+  e.stopPropagation();
+});
+
 pills($('timeframes'), TIMEFRAMES.map((t) => ({ id: t, label: t })), () => timeframe, (t) => {
   timeframe = t;
   chart.setTimeframe(t);
@@ -520,11 +669,12 @@ $('tests').addEventListener('click', (ev) => {
 });
 
 function needTick(): TickEvent | undefined {
-  if (!lastTick || !ready) say('Waiting for the first live price. Try again in a moment.');
+  if (isClosed()) say('This market is closed, so there is no live price to test with. Pick a crypto market, which trades all week.');
+  else if (!lastTick || !ready) say('Waiting for the first live price. Try again in a moment.');
   return ready ? lastTick : undefined;
 }
 function wobble(price: number, by: number): number {
-  return +(price * (1 + (Math.random() - 0.5) * 2 * by)).toFixed(2);
+  return +(price * (1 + (Math.random() - 0.5) * 2 * by)).toFixed(market.decimals);
 }
 function liveRate(): number {
   const cutoff = Date.now() - 30_000;
@@ -554,11 +704,26 @@ function say(text: string): void { testLog.textContent = text; }
 let dirty = true;
 const nf = new Intl.NumberFormat('en-US');
 
+/** True when this market is shut: it is one that shuts, its newest candle is old, and no live price has come. */
+function isClosed(): boolean {
+  return !market.always && ready && !lastTick && serverNewest > 0 && Date.now() - serverNewest > CLOSED_AFTER;
+}
+
+/** The newest real price we have: the live one, or until one comes, the close of the newest candle. */
+function quote(): { time: number; price: number } | undefined {
+  if (lastTick) return lastTick;
+  const last = ready ? seed[seed.length - 1] : undefined;
+  return last ? { time: last.time, price: last.close } : undefined;
+}
+
 function renderStatus(): void {
-  statusEl.dataset.state = feedStatus;
+  const shut = isClosed() && feedStatus !== 'reconnecting' && feedStatus !== 'offline';
+  statusEl.dataset.state = shut ? 'closed' : feedStatus;
   let text = STATUS_TEXT[feedStatus];
   if (historyError) text = historyError;
   else if (feedStatus === 'reconnecting' && dropUntil > Date.now()) text = `Reconnecting in ${Math.ceil((dropUntil - Date.now()) / 1000)} s (test)`;
+  // The newest candle covers the minute that starts at its time, so the last price came by the end of it.
+  else if (shut) text = `Market closed · last price ${dayTime.format(serverNewest + MINUTE).replace(',', '')}`;
   else if (feedStatus === 'delayed' && lastTickAt) text = `Delayed · no new price for ${Math.round((Date.now() - lastTickAt) / 1000)} s`;
   else if (!ready && feedStatus === 'live') text = 'Loading history';
   else if (feedStatus === 'live') text = `Live · ${CANDLE_NAME[timeframe]} candles`;
@@ -571,9 +736,10 @@ function renderStatus(): void {
 
 /** Show the newest real price. Only the digits that changed roll: up when the price rose, down when it fell. */
 function renderPrice(): void {
-  const text = lastTick ? money.format(lastTick.price) : '';
-  if (text === shownPrice) return;
-  const value = lastTick ? lastTick.price : 0;
+  const q = quote();
+  const text = q ? money.format(q.price) : '';
+  if (text === shownPrice) { renderChange(); return; }
+  const value = q ? q.price : 0;
   const rose = value >= shownValue;
   const roll = !calm.matches && shownPrice !== '' && text !== '' && !document.hidden;
   priceText.textContent = text;
@@ -620,23 +786,36 @@ function change(el: HTMLElement, ch: string, roll: boolean, rose: boolean): void
   out.animate([{ transform: 'translateY(0)' }, { transform: `translateY(${to})` }], timing).onfinish = () => out.remove();
 }
 
-/** The change line: the newest real price against the price 24 hours earlier, from the loaded history. */
+/**
+ * The change line. While prices are coming: the newest price against the price 24 hours earlier.
+ * While the market is closed: its last price against the close of the trading day before.
+ */
 function renderChange(): void {
-  let then: Candle | undefined;
-  if (lastTick && seed.length) {
-    const cutoff = lastTick.time - DAY;
-    let lo = 0, hi = seed.length - 1;
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (seed[mid].time <= cutoff) lo = mid; else hi = mid - 1; }
-    if (seed[lo].time <= cutoff && cutoff - seed[lo].time < 30 * MINUTE) then = seed[lo];
+  const q = quote();
+  let base: number | undefined;
+  let what = 'in the past 24 hours';
+  if (q && seed.length) {
+    if (isClosed()) {
+      let i = seed.length - 1;
+      while (i > 0 && seed[i].time - seed[i - 1].time < SESSION_BREAK) i--;
+      if (i > 0) { base = seed[i - 1].close; what = 'since the previous close'; }
+      else what = 'in the 24 hours before it closed';
+    }
+    if (base === undefined) {
+      const cutoff = q.time - DAY;
+      let lo = 0, hi = seed.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (seed[mid].time <= cutoff) lo = mid; else hi = mid - 1; }
+      // The price at that moment: the open of the candle that starts there, or the last close before it.
+      if (seed[lo].time <= cutoff && cutoff - seed[lo].time < 30 * MINUTE) base = seed[lo].time === cutoff ? seed[lo].open : seed[lo].close;
+    }
   }
-  if (!lastTick || !then) { changeEl.className = 'change'; changeEl.textContent = '\u00a0'; return; }
-  // The price at that moment: the open of the candle that starts there, or the last close before it.
-  const base = then.time === lastTick.time - DAY ? then.open : then.close;
-  const by = lastTick.price - base;
+  if (!q || base === undefined) { changeEl.className = 'change'; if (changeEl.textContent !== '\u00a0') changeEl.textContent = '\u00a0'; return; }
+  const by = q.price - base;
   const pct = (by / base) * 100;
   const sign = by > 0 ? '+' : by < 0 ? '\u2212' : '';
-  changeEl.className = `change ${by >= 0 ? 'up' : 'down'}`;
-  const html = `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1.5 9.5 8.5h-9z"/></svg><b>${sign}${Math.abs(pct).toFixed(2)}%</b><span>${sign}${money.format(Math.abs(by))} in the past 24 hours</span>`;
+  const cls = `change ${by >= 0 ? 'up' : 'down'}`;
+  if (changeEl.className !== cls) changeEl.className = cls;
+  const html = `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1.5 9.5 8.5h-9z"/></svg><b>${sign}${Math.abs(pct).toFixed(2)}%</b><span>${sign}${money.format(Math.abs(by))} ${what}</span>`;
   if (changeEl.innerHTML !== html) changeEl.innerHTML = html;
 }
 
