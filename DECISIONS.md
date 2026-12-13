@@ -25,3 +25,63 @@ A running log, in the order things happened. Each entry: the decision, the optio
 - Chose: one entry point that always returns what the rules did.
 - Why: keeps the interface small, and every event passes through the same tested rules.
 - Gave up: slightly more typing for the caller (`{ type: 'tick', ... }`).
+
+## 5. Data in fixed-size number columns, not a list of objects
+- Options: an array of candle objects; or one fixed-size numeric column per field.
+- Chose: columns (`Float64Array`) with a hard cap, oldest dropped first.
+- Why: memory cannot grow however long the page stays open, lookups by time are a binary search, and the same structure exists in Dart.
+- Gave up: convenience. Code reads `high[i]` instead of `candle.high`.
+
+## 6. Gaps are worked out from the data, never stored as fake candles
+- Options: insert empty or flat candles for missing minutes; or leave them out and derive gaps from the jump in time.
+- Chose: leave them out. A gap is "the next candle starts later than it should".
+- Why: a late price or server history can fill a hole with no clean-up, and nothing downstream (averages, larger candles, "since here") can mistake a filler for a real price.
+- Gave up: evenly spaced data. Every place that walks candles must cope with jumps in time.
+
+## 7. The core produces a flat list of drawing instructions
+- Options: let the core call the canvas directly; or have it return "rectangle here, line there, text here".
+- Chose: the list (`scene.ts`), played back by a 9-method painter.
+- Why: the list can be tested in Node (we assert no line crosses a gap), and a new platform only needs those nine methods.
+- Gave up: a little speed: one short-lived list per frame. Measured draw time is under 1 ms for about 150 candles.
+
+## 8. Draw only when something changed
+- Options: a loop that redraws every frame; or ask for one frame only after a change.
+- Chose: one frame per change. Events that change nothing (duplicates) do not ask for a frame.
+- Why: an idle chart uses no processor and no battery. The demo's "Frames / s" reads 0 when nothing happens.
+- Gave up: nothing we wanted.
+
+## 9. The two features: "Since here" and "Honest gaps"
+- Options: replay, feed-health meter, self-description, since here, honest gaps (scored in RESEARCH.md).
+- Chose: since here and honest gaps; a one-sentence self-description as the small reserve.
+- Why: both have real user complaints behind them and both sit naturally on the pure core.
+- Gave up: replay. The research showed the unmet need is replaying several charts together, which a single-chart library cannot answer; plain replay already exists in TradingView.
+
+## 10. A relay for the demo's data
+- Options: connect the browser straight to Twelve Data (key visible to anyone); or a small relay.
+- Chose: a Cloudflare Worker that keeps the key and one upstream connection.
+- Why: the key stays private and many viewers share one connection.
+- Gave up: one more moving part. It lives in `feed/`, outside the library.
+
+# Things that went wrong, and what we changed
+
+## A. The first duplicate rule threw away real prices
+- First attempt: "the same time and price seen before is a duplicate".
+- What happened: Twelve Data stamps every live price to the start of its minute. Prices often return to an earlier value within a minute (48,235.50, then 48,232.92, then 48,235.50 again). The rule called the third one a duplicate, so the close could be left at a stale price.
+- Change: at the same time stamp, a price is a duplicate only if it equals the current close (so nothing would change anyway). Feeds that send an `id` get exact detection. Covered by the test "feeds that stamp every price to the minute".
+
+## B. Live prices could move the close of a finished candle
+- First attempt: any price newer than a candle's last seen price set its close. Candles loaded from history had no "last seen price", so any late price counted as newer.
+- Change: a candle that came from server history and is not the newest keeps its close whatever arrives.
+
+## C. A gap right at the first live price was labelled "missing in history"
+- A comparison used "after" where it needed "at or after". Found by the first gap test; one character fixed.
+
+## D. The first research pass leaned on sources we had not read in full
+- The first pass listed 18 links; a spot check of 10 held up, but the "Since here" pick had no user complaint behind it.
+- Change: a second pass read 96 pages. It found eight threads asking for exactly that feature, flipped the ranking of the two picks, and dropped the citations nobody had reread.
+
+## E. Two halves built at once disagreed on names
+- The demo page was built against a placeholder chart and expected `fps` and `candlesStored`; the real chart reported `frames`, `stored` and `drawn`. The type check caught it when the halves were joined; the demo now works out frames per second from the frame counter.
+
+## F. History arrives a minute or two behind live
+- Twelve Data's history ends a minute or two before the live stream begins, so a short "no data" band appears right after loading. It is honest, but it is noise. The demo fetches the latest candles again shortly after the first live price and hands them to `reconcile`, which fills the hole with real data.

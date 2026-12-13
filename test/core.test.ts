@@ -6,6 +6,7 @@ import { createFeedState, applyTick, applyCandle, reconcile, noteStatus, gapsBet
 import { aggregate, visibleRange, nearestIndex } from '../src/core/timeframe.ts';
 import { timeToX, xToTime, priceToY, yToPrice, fitPrice, niceStep, priceTicks, zoomView, panView, momentumStep } from '../src/core/scale.ts';
 import { since } from '../src/core/since.ts';
+import { describe } from '../src/core/describe.ts';
 import * as E from '../src/core/engine.ts';
 import * as S from '../src/core/state.ts';
 import { DEFAULT_OPTIONS } from '../src/core/options.ts';
@@ -408,4 +409,24 @@ test('since here measures from the same moment at any timeframe', () => {
   const a = E.sinceInfo(e)!;
   E.setTimeframe(e, '5m');
   assert.deepEqual(E.sinceInfo(e), a);
+});
+
+// ---------- the chart describes itself ----------
+
+test('the chart can describe what it shows in one plain sentence', () => {
+  const store = createStore(100);
+  setAll(store, [...history(5), ...history(12).slice(8)], MIN);
+  const text = describe(aggregate(store, MIN), MIN, { from: T0, to: T0 + 20 * MIN }, 0, 'live', null);
+  assert.match(text, /^Price chart, 1 min candles/);
+  assert.match(text, /up 12\.00%/);
+  assert.match(text, /between 98\.00 and 113\.00/);
+  assert.match(text, /1 gap with no data \(3 min missing\)/);
+  assert.match(text, /Feed is live\.$/);
+  assert.equal(describe(aggregate(createStore(4), MIN), MIN, { from: 0, to: 1 }, 0, 'connecting', null), 'Price chart. Waiting for data.');
+});
+
+test('remembered event ids are bounded', () => {
+  const f = feed();
+  for (let i = 0; i < 5000; i++) applyTick(f, T0 + 9 * MIN, 100 + (i % 3), 0, 'id' + i);
+  assert.ok(f.recentIds.size <= 1024);
 });
