@@ -240,6 +240,8 @@ export function buildScene(input: SceneInput): Scene {
       for (const [i, v] of [[ih, cols.high[ih]!], [il, cols.low[il]!]] as const) {
         const x = X(cols.time[i]! + tfMs / 2), y = Y(v);
         if (x < p.x || x > p.x + p.w || y < p.y + 2 || y > p.y + p.h - 2) continue;
+        // The last-price line already says it when they would sit on top of each other.
+        if (Math.abs(y - Y(closeAt(last))) < fs) continue;
         const label = formatPrice(v, decimals);
         const dir = x + 26 + measure(label, fs - 1) > p.x + p.w ? -1 : 1;
         cmds.push({ k: 'line', x1: x, y1: y, x2: x + dir * 18, y2: y, color: c.text, width: 1 });
