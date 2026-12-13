@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eleven Eleven: iframe example</title>
+<link rel="stylesheet" href="./examples.css">
+</head>
+<body>
+<h1>Inside an iframe</h1>
+<p>The chart below lives in its own embedded page (<code>iframe-inner.html</code>), the way a widget is dropped into someone else's site. Change the frame's size or remove it and put it back: the chart should follow and nothing should break. <a href="./">All examples</a></p>
+<div class="bar">
+  <button id="narrow" type="button">Phone width</button>
+  <button id="wide" type="button">Full width</button>
+  <button id="short" type="button">Short</button>
+  <button id="tall" type="button">Tall</button>
+  <button id="toggle" type="button">Remove the frame</button>
+  <span id="note"></span>
+</div>
+<div id="holder">
+  <iframe id="frame" src="./iframe-inner.html" title="Eleven Eleven chart in a frame"></iframe>
+</div>
+<script>
+  var holder = document.getElementById('holder');
+  var frame = document.getElementById('frame');
+  var note = document.getElementById('note');
+  function size(width, height) {
+    if (width) frame.style.width = width;
+    if (height) frame.style.height = height;
+  }
+  document.getElementById('narrow').onclick = function () { size('360px'); };
+  document.getElementById('wide').onclick = function () { size('100%'); };
+  document.getElementById('short').onclick = function () { size(null, '240px'); };
+  document.getElementById('tall').onclick = function () { size(null, '460px'); };
+  document.getElementById('toggle').onclick = function (e) {
+    if (frame.parentNode) {
+      holder.removeChild(frame);
+      e.target.textContent = 'Put the frame back';
+      note.textContent = 'Frame removed.';
+    } else {
+      holder.appendChild(frame);
+      e.target.textContent = 'Remove the frame';
+      note.textContent = 'Frame back: the chart starts again from scratch.';
+    }
+  };
+  // The inner page reports how many live updates it has sent.
+  window.addEventListener('message', function (e) {
+    if (e.source === frame.contentWindow && e.data && e.data.elevenEleven === 'tick') {
+      note.textContent = 'Frame says: ' + e.data.sent + ' live updates, last result "' + e.data.outcome + '".';
+    }
+  });
+</script>
+</body>
+</html>

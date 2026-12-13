@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eleven Eleven: TypeScript example</title>
+<link rel="stylesheet" href="./examples.css">
+</head>
+<body>
+<h1>TypeScript</h1>
+<p>The same chart, written in TypeScript against the library's own types (<code>examples/typescript.ts</code>). <a href="./">All examples</a></p>
+<div class="bar">
+  <span id="source" class="badge">Sample data: a made-up random walk, not real prices</span>
+  <span>Live updates sent: <b id="sent">0</b></span>
+  <span>Last result: <b id="outcome">none yet</b></span>
+  <span>Feed: <b id="status">none yet</b></span>
+  <span>Gaps reported: <b id="gaps">0</b></span>
+  <select id="timeframe" aria-label="Timeframe">
+    <option>1m</option><option>5m</option><option>15m</option><option>1h</option>
+  </select>
+  <button id="type" type="button">Switch to line</button>
+</div>
+<div id="chart" class="chart"></div>
+<script type="module" src="./typescript.js"></script>
+</body>
+</html>
