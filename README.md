@@ -203,6 +203,13 @@ Budget: 30 KB gzipped.
 
 `feed/` is a small Cloudflare Worker that keeps the Twelve Data and Context.dev keys on the server, holds one upstream connection, and passes prices on. It also serves headlines (`/news`), the symbol list (`/symbols`) and the chart as data for AI agents (`/agent`, and `/mcp` as an MCP server). `demo/feed.ts` connects to it and calls `chart.update`. The library knows nothing about either.
 
+## Data hygiene
+
+- Raw candles live inside the chart's closure. Nothing is put on `window`, in element attributes or in page text.
+- Each frame draws only the candles in view; indicators are worked out for that range and not stored.
+- API keys never reach the browser. They stay in the relay.
+- What cannot be protected: any price sent to a browser can be read by its user, in the network tab or through `chart.read()`. The library does not pretend otherwise. Limiting what a client may receive is the server's job (the relay caps history per request), not something to fake with obfuscation.
+
 ## Honest limits
 
 - One price series per chart. Four indicators; no drawing tools.
