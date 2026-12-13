@@ -4,6 +4,7 @@
 //
 //   GET /history?symbol=BTC/USD&before=<ms>&count=<n>   one-minute candles, oldest first
 //   GET /live   (WebSocket)  send {"action":"subscribe","symbol":"BTC/USD"}
+//   GET /symbols             the markets on offer
 //   GET /health              what the relay is doing right now
 //   GET /news?symbol=BTC/USD headlines from the last two days (Context.dev News Search)
 //   GET /agent?symbol=BTC/USD&timeframe=1m&candles=120   the chart as data, for software and AI agents (see agent.ts)
@@ -16,7 +17,27 @@ interface Env {
   RELAY: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
 }
 
-const SYMBOLS = ['BTC/USD', 'ETH/USD'];
+type Kind = 'crypto' | 'forex' | 'metal' | 'stock' | 'etf';
+/** Every market the relay serves. `always` means it trades around the clock, weekends included. */
+const CATALOGUE: { symbol: string; name: string; kind: Kind; always: boolean }[] = [
+  { symbol: 'BTC/USD', name: 'Bitcoin', kind: 'crypto', always: true },
+  { symbol: 'ETH/USD', name: 'Ethereum', kind: 'crypto', always: true },
+  { symbol: 'SOL/USD', name: 'Solana', kind: 'crypto', always: true },
+  { symbol: 'XRP/USD', name: 'XRP', kind: 'crypto', always: true },
+  { symbol: 'DOGE/USD', name: 'Dogecoin', kind: 'crypto', always: true },
+  { symbol: 'BNB/USD', name: 'BNB', kind: 'crypto', always: true },
+  { symbol: 'EUR/USD', name: 'Euro / US dollar', kind: 'forex', always: false },
+  { symbol: 'GBP/USD', name: 'British pound / US dollar', kind: 'forex', always: false },
+  { symbol: 'USD/JPY', name: 'US dollar / Japanese yen', kind: 'forex', always: false },
+  { symbol: 'XAU/USD', name: 'Gold', kind: 'metal', always: false },
+  { symbol: 'AAPL', name: 'Apple', kind: 'stock', always: false },
+  { symbol: 'NVDA', name: 'Nvidia', kind: 'stock', always: false },
+  { symbol: 'TSLA', name: 'Tesla', kind: 'stock', always: false },
+  { symbol: 'MSFT', name: 'Microsoft', kind: 'stock', always: false },
+  { symbol: 'SPY', name: 'S&P 500 ETF', kind: 'etf', always: false },
+  { symbol: 'QQQ', name: 'Nasdaq 100 ETF', kind: 'etf', always: false },
+];
+const SYMBOLS = CATALOGUE.map((c) => c.symbol);
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
 
 function json(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
@@ -96,6 +117,20 @@ const NEWS_MAX = 20;
 const NEWS_TOPICS: Record<string, { query: string; words: RegExp }> = {
   'BTC/USD': { query: '"Bitcoin"', words: /\b(bitcoin|btc)\b/i },
   'ETH/USD': { query: '"Ethereum"', words: /\b(ethereum|ether|eth)\b/i },
+  'SOL/USD': { query: '"Solana"', words: /\b(solana|sol)\b/i },
+  'XRP/USD': { query: '"XRP"', words: /\b(xrp|ripple)\b/i },
+  'DOGE/USD': { query: '"Dogecoin"', words: /\b(dogecoin|doge)\b/i },
+  'BNB/USD': { query: '"BNB"', words: /\b(bnb|binance)\b/i },
+  'EUR/USD': { query: '"euro" currency', words: /\b(euro|eur|ecb|eurozone)\b/i },
+  'GBP/USD': { query: '"pound sterling"', words: /\b(pound|sterling|gbp|bank of england)\b/i },
+  'USD/JPY': { query: '"yen"', words: /\b(yen|jpy|bank of japan|boj)\b/i },
+  'XAU/USD': { query: '"gold price"', words: /\b(gold|bullion|xau)\b/i },
+  AAPL: { query: '"Apple"', words: /\b(apple|aapl|iphone)\b/i },
+  NVDA: { query: '"Nvidia"', words: /\b(nvidia|nvda)\b/i },
+  TSLA: { query: '"Tesla"', words: /\b(tesla|tsla)\b/i },
+  MSFT: { query: '"Microsoft"', words: /\b(microsoft|msft)\b/i },
+  SPY: { query: '"S&P 500"', words: /(s&p 500|s&p|\bspy\b|wall street)/i },
+  QQQ: { query: '"Nasdaq"', words: /\b(nasdaq|qqq)\b/i },
 };
 
 /** "Headline - Decrypt", "Headline | The Motley Fool", "Headline By Investing.com" -> "Headline" */
@@ -202,8 +237,9 @@ export default {
     if (url.pathname === '/live' || url.pathname === '/health') {
       return env.RELAY.get(env.RELAY.idFromName('main')).fetch(req);
     }
+    if (url.pathname === '/symbols') return json({ symbols: CATALOGUE }, 200, { 'Cache-Control': 'public, max-age=300' });
     if (url.pathname === '/') {
-      return json({ name: 'eleven-eleven-feed', symbols: SYMBOLS, routes: ['/history', '/live', '/health', '/news', '/agent'] });
+      return json({ name: 'eleven-eleven-feed', symbols: CATALOGUE, routes: ['/symbols', '/history', '/live', '/health', '/news', '/agent'] });
     }
     return json({ error: 'Not found' }, 404);
   },
@@ -224,6 +260,9 @@ export class Relay {
   private lastUpstreamAt = 0;
   private last = new Map<string, { time: number; price: number }>();
   private relayed = 0;
+  /** What the current upstream connection has been asked to send: only symbols some browser is watching. */
+  private upSubs = new Set<string>();
+  private upOpen = false;
 
   constructor(_state: unknown, env: Env) { this.env = env; }
 
@@ -231,7 +270,7 @@ export class Relay {
     const url = new URL(req.url);
     if (url.pathname === '/health') {
       return json({
-        upstream: this.state, browsers: this.clients.size, pricesRelayed: this.relayed,
+        upstream: this.state, browsers: this.clients.size, pricesRelayed: this.relayed, watching: [...this.upSubs],
         msSinceLastUpstreamMessage: this.lastUpstreamAt ? Date.now() - this.lastUpstreamAt : null,
         last: Object.fromEntries(this.last),
       });
@@ -263,15 +302,33 @@ export class Relay {
     }
     if (msg.action === 'subscribe') {
       subs.add(msg.symbol);
+      this.syncUpstream();
       this.sendTo(ws, { type: 'subscribed', symbol: msg.symbol, upstream: this.state });
     } else if (msg.action === 'unsubscribe') {
       subs.delete(msg.symbol);
+      this.syncUpstream();
     }
+  }
+
+  /** Ask Twelve Data for exactly the symbols somebody is watching: no more, no fewer. */
+  private syncUpstream(): void {
+    const ws = this.up;
+    if (!ws || !this.upOpen) return;
+    const wanted = new Set<string>();
+    for (const subs of this.clients.values()) for (const s of subs) wanted.add(s);
+    const add = [...wanted].filter((s) => !this.upSubs.has(s));
+    const remove = [...this.upSubs].filter((s) => !wanted.has(s));
+    try {
+      if (add.length) ws.send(JSON.stringify({ action: 'subscribe', params: { symbols: add.join(',') } }));
+      if (remove.length) ws.send(JSON.stringify({ action: 'unsubscribe', params: { symbols: remove.join(',') } }));
+    } catch { return; /* close handler takes over; the next connection starts from nothing */ }
+    this.upSubs = wanted;
   }
 
   private dropClient(ws: WebSocket): void {
     if (!this.clients.delete(ws)) return;
     try { ws.close(); } catch { /* already closed */ }
+    this.syncUpstream();
     // Nobody watching: let go of the upstream connection after a minute.
     if (this.clients.size === 0 && !this.idle) {
       this.idle = setTimeout(() => { this.idle = null; if (this.clients.size === 0) this.closeUpstream('idle'); }, 60_000);
@@ -300,7 +357,9 @@ export class Relay {
     }
     this.up = ws;
     ws.addEventListener('open', () => {
-      ws.send(JSON.stringify({ action: 'subscribe', params: { symbols: SYMBOLS.join(',') } }));
+      this.upOpen = true;
+      this.upSubs = new Set();
+      this.syncUpstream();
       this.lastUpstreamAt = Date.now();
       this.heartbeat = setInterval(() => {
         // Twelve Data answers every heartbeat, so 30 quiet seconds means the line is dead.
@@ -313,7 +372,8 @@ export class Relay {
       this.lastUpstreamAt = Date.now();
       let d: { event?: string; symbol?: string; timestamp?: number; price?: number; status?: string };
       try { d = JSON.parse(String(m.data)); } catch { return; }
-      if (d.event === 'subscribe-status' && d.status === 'ok') { this.attempts = 0; this.setState('live'); return; }
+      // A closed market sends no prices, so any healthy answer (subscribed, heartbeat) counts as connected.
+      if ((d.event === 'subscribe-status' || d.event === 'heartbeat') && d.status !== 'error') { this.attempts = 0; this.setState('live'); return; }
       if (d.event !== 'price' || !d.symbol || typeof d.price !== 'number' || typeof d.timestamp !== 'number') return;
       this.attempts = 0;
       this.setState('live');
@@ -339,6 +399,8 @@ export class Relay {
     if (this.heartbeat) { clearInterval(this.heartbeat); this.heartbeat = null; }
     const ws = this.up;
     this.up = null;
+    this.upOpen = false;
+    this.upSubs = new Set();
     if (ws) { try { ws.close(); } catch { /* already closed */ } }
     this.setState(next);
   }
