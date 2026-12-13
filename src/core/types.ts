@@ -108,6 +108,22 @@ export interface ChartColors {
   /** "Since here": tint over the measured span, and the panel behind its numbers. */
   sinceFill: string;
   panel: string;
+  /** Rising and falling numbers (change readouts). Candles use `up` and `down`. */
+  positive: string;
+  negative: string;
+  /** Bottom colour of the fade under an area chart (normally the fill colour at zero strength). */
+  areaFade: string;
+  /** Dots that mark a moment on the time axis (for example a headline). */
+  marker: string;
+}
+
+/** A moment worth pointing at, shown as a dot on the time axis. The page supplies them. */
+export interface Marker {
+  id: string | number;
+  /** When it happened, ms. */
+  time: number;
+  /** Shown when the dot is pointed at. */
+  label: string;
 }
 
 export interface ChartOptions {
@@ -117,7 +133,17 @@ export interface ChartOptions {
   baseIntervalMs: number;
   /** Hard cap on stored base candles. Oldest are dropped first. Default 20000. */
   maxCandles: number;
+  /** Built-in colour set. Setting it replaces all colours; `colors` then overrides single ones. */
+  theme: 'dark' | 'light';
   colors: ChartColors;
+  /** Faint volume bars along the bottom. Drawn only when the data has volume. Default true. */
+  volume: boolean;
+  /** Mark the highest and lowest price in view. Default true. */
+  highLow: boolean;
+  /** Pixels to keep clear at the top left, for a page's own heading over the chart. Default 0. */
+  topInset: number;
+  /** Short easing on live prices, scale changes and switches. Off also when the device asks for less motion. Default true. */
+  motion: boolean;
   fontFamily: string;
   fontSize: number;
   /** Decimal places for prices. Default: worked out from the data. */
@@ -150,6 +176,8 @@ export interface ChartEvents {
   status: { status: FeedStatus };
   /** "Since here" numbers changed, or null when the anchor was cleared. */
   since: SinceInfo | null;
+  /** A marker dot was tapped. */
+  marker: Marker;
 }
 
 /** Live numbers for a stats readout. Reading them costs nothing and causes no drawing. */

@@ -1,5 +1,5 @@
 // The canvas painter. The only file that knows how to draw. ~80 lines to rewrite for another platform.
-import type { Painter, StrokeStyle, TextStyle } from './painter.ts';
+import type { Fade, Painter, StrokeStyle, TextStyle } from './painter.ts';
 
 export function createCanvasPainter(canvas: HTMLCanvasElement, fontFamily: string): Painter & { setFont(family: string): void } {
   const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -20,6 +20,7 @@ export function createCanvasPainter(canvas: HTMLCanvasElement, fontFamily: strin
     begin(width, height, background) {
       dpr = canvas.width / Math.max(1, width);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalAlpha = 1;
       font = '';
       ctx.fillStyle = background;
       ctx.fillRect(0, 0, width, height);
@@ -39,14 +40,27 @@ export function createCanvasPainter(canvas: HTMLCanvasElement, fontFamily: strin
       else { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
       ctx.stroke();
     },
-    path(pts, s, fill) {
+    path(pts, s, fill, fade?: Fade) {
       if (pts.length < 4) return;
       ctx.beginPath();
       ctx.moveTo(pts[0]!, pts[1]!);
       for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i]!, pts[i + 1]!);
-      if (fill) { ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); }
+      if (fill) {
+        ctx.closePath();
+        if (fade) {
+          const g = ctx.createLinearGradient(0, fade.y0, 0, fade.y1);
+          g.addColorStop(0, fill); g.addColorStop(1, fade.to);
+          ctx.fillStyle = g;
+        } else ctx.fillStyle = fill;
+        ctx.fill();
+      }
       if (s) { ctx.lineJoin = 'round'; stroke(s); ctx.stroke(); }
     },
+    circle(x, y, r, fill) {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832);
+      ctx.fillStyle = fill; ctx.fill();
+    },
+    alpha(a) { ctx.globalAlpha = a; },
     text(text, x, y, st: TextStyle) {
       setFont(st.size, st.bold);
       ctx.fillStyle = st.color;

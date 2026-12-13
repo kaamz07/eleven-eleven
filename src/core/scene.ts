@@ -1,6 +1,6 @@
 // The scene builder: state + visible data in, a flat list of drawing instructions out.
 // It never draws. A painter (canvas today, Flutter tomorrow) plays the list back.
-import type { Candle, ChartOptions, CrosshairInfo, Gap, SinceInfo } from './types.ts';
+import type { Candle, ChartOptions, CrosshairInfo, Gap, Marker, SinceInfo } from './types.ts';
 import type { Columns } from './timeframe.ts';
 import { nearestIndex, visibleRange } from './timeframe.ts';
 import {
@@ -12,7 +12,9 @@ import { type Rect, type ViewState, plotRect } from './state.ts';
 export type Cmd =
   | { k: 'rect'; x: number; y: number; w: number; h: number; fill: string }
   | { k: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; width: number; dash?: number[] }
-  | { k: 'path'; pts: number[]; stroke?: string; width?: number; fill?: string }
+  | { k: 'path'; pts: number[]; stroke?: string; width?: number; fill?: string; fade?: { to: string; y0: number; y1: number } }
+  | { k: 'circle'; x: number; y: number; r: number; fill: string }
+  | { k: 'alpha'; a: number }
   | { k: 'text'; text: string; x: number; y: number; color: string; size: number; align: 'left' | 'center' | 'right'; baseline: 'top' | 'middle' | 'bottom'; bold?: boolean }
   | { k: 'clip'; x: number; y: number; w: number; h: number }
   | { k: 'unclip' };
@@ -36,6 +38,16 @@ export interface SceneInput {
   atLive: boolean;
   /** "Since here" numbers, when a candle is chosen. */
   since?: SinceInfo | null;
+  markers?: readonly Marker[];
+  // ---- motion: each is a value the caller eases over a few frames; leave out for a still picture ----
+  /** Price range to draw with while it eases toward the fitted one (`Scene.target`). */
+  price?: PriceRange | null;
+  /** 0 to 1: how solid the series is (fades in after a switch). */
+  fade?: number;
+  /** 0 to 1: progress of the ring that spreads from the newest price after an update. */
+  pulse?: number;
+  /** 0 to 1: how solid the "since here" panel is. */
+  sinceAlpha?: number;
 }
 
 export interface Scene {
@@ -43,6 +55,10 @@ export interface Scene {
   /** How many candles were drawn. */
   drawn: number;
   price: PriceRange | null;
+  /** The price range that fits what is in view. `price` eases toward it. */
+  target: PriceRange | null;
+  /** Where each marker dot is, for taps. */
+  markerHits: { x: number; y: number; marker: Marker }[];
   hover: CrosshairInfo | null;
   /** The width the price labels need. The caller may widen the axis to this. */
   axisWant: number;
@@ -63,7 +79,7 @@ export function buildScene(input: SceneInput): Scene {
   const c = o.colors, fs = o.fontSize;
   const cmds: Cmd[] = [];
   const p = plotRect(s);
-  const scene: Scene = { cmds, drawn: 0, price: null, hover: null, axisWant: s.axisW, liveButton: null, sinceClose: null };
+  const scene: Scene = { cmds, drawn: 0, price: null, target: null, markerHits: [], hover: null, axisWant: s.axisW, liveButton: null, sinceClose: null };
   if (s.width <= 0 || s.height <= 0) return scene;
 
   const [start, end] = visibleRange(cols, tfMs, s.view.from, s.view.to);
@@ -71,8 +87,11 @@ export function buildScene(input: SceneInput): Scene {
   const last = n - 1;
   const liveClose = input.liveClose;
   const closeAt = (i: number) => (i === last && liveClose !== undefined ? liveClose : cols.close[i]!);
-  const price = fitPrice(cols, start, end);
+  const target = fitPrice(cols, start, end);
+  const price = target && input.price ? input.price : target;
+  scene.target = target;
   scene.price = price;
+  const fade = input.fade ?? 1;
   const X = (t: number) => timeToX(t, s.view, p.x, p.w);
 
   if (!n || !price) {
@@ -147,6 +166,21 @@ export function buildScene(input: SceneInput): Scene {
       if (label) cmds.push({ k: 'text', text: label, x: (x1 + x2) / 2, y: p.y + p.h - 12, color: c.gap, size: fs, align: 'center', baseline: 'bottom' });
     }
 
+    // ---- volume: faint bars along the bottom, only when the data has any ----
+    if (o.volume) {
+      let vmax = 0;
+      for (let i = start; i < end; i++) if (cols.volume[i]! > vmax) vmax = cols.volume[i]!;
+      if (vmax > 0) {
+        const vh = p.h * 0.16, bw = Math.max(1, Math.floor(cw * 0.72));
+        cmds.push({ k: 'alpha', a: 0.3 * fade });
+        for (let i = start; i < end; i++) {
+          const h = (cols.volume[i]! / vmax) * vh;
+          if (h > 0) cmds.push({ k: 'rect', x: X(cols.time[i]! + tfMs / 2) - bw / 2, y: p.y + p.h - h, w: bw, h, fill: closeAt(i) >= cols.open[i]! ? c.up : c.down });
+        }
+      }
+    }
+    if (fade < 1 || o.volume) cmds.push({ k: 'alpha', a: fade });
+
     // ---- the series: only what is in view ----
     if (s.type === 'candles') {
       const bodyW = Math.max(1, Math.floor(cw * 0.72));
@@ -177,7 +211,9 @@ export function buildScene(input: SceneInput): Scene {
           if (s.type === 'area') {
             const fill = run.slice();
             fill.push(run[run.length - 2]!, p.y + p.h, run[0]!, p.y + p.h);
-            cmds.push({ k: 'path', pts: fill, fill: c.areaFill });
+            let top = p.y + p.h;
+            for (let j = 1; j < run.length; j += 2) if (run[j]! < top) top = run[j]!;
+            cmds.push({ k: 'path', pts: fill, fill: c.areaFill, fade: { to: c.areaFade, y0: top, y1: p.y + p.h } });
           }
           cmds.push({ k: 'path', pts: run, stroke: c.line, width: 1.5 });
         } else if (run.length === 2) {
@@ -192,8 +228,41 @@ export function buildScene(input: SceneInput): Scene {
       flush();
       scene.drawn = b - a;
     }
+    if (fade < 1) cmds.push({ k: 'alpha', a: 1 });
+
+    // ---- highest and lowest price in view ----
+    if (o.highLow && end - start >= 8) {
+      let ih = start, il = start;
+      for (let i = start; i < end; i++) {
+        if (cols.high[i]! > cols.high[ih]!) ih = i;
+        if (cols.low[i]! < cols.low[il]!) il = i;
+      }
+      for (const [i, v] of [[ih, cols.high[ih]!], [il, cols.low[il]!]] as const) {
+        const x = X(cols.time[i]! + tfMs / 2), y = Y(v);
+        if (x < p.x || x > p.x + p.w || y < p.y + 2 || y > p.y + p.h - 2) continue;
+        const label = formatPrice(v, decimals);
+        const dir = x + 26 + measure(label, fs - 1) > p.x + p.w ? -1 : 1;
+        cmds.push({ k: 'line', x1: x, y1: y, x2: x + dir * 18, y2: y, color: c.text, width: 1 });
+        cmds.push({ k: 'text', text: label, x: x + dir * 22, y, color: c.text, size: fs - 1, align: dir > 0 ? 'left' : 'right', baseline: 'middle' });
+      }
+    }
   }
   cmds.push({ k: 'unclip' });
+
+  // ---- markers: a dot on the time axis for each moment the page pointed out ----
+  if (n && input.markers) {
+    const my = p.y + p.h - 8;
+    let prevX = -99;
+    for (const m of input.markers) {
+      if (m.time < s.view.from || m.time > s.view.to) continue;
+      const x = X(m.time);
+      if (x - prevX < 10 || x > p.x + p.w - 4) continue;
+      prevX = x;
+      cmds.push({ k: 'circle', x, y: my, r: 4, fill: c.marker });
+      cmds.push({ k: 'circle', x, y: my, r: 1.75, fill: c.background });
+      scene.markerHits.push({ x, y: my, marker: m });
+    }
+  }
 
   // ---- last price line and label ----
   if (price && n) {
@@ -201,9 +270,18 @@ export function buildScene(input: SceneInput): Scene {
     const y = priceToY(lp, price, p.y, p.h);
     if (y >= p.y && y <= p.y + p.h) {
       const col = s.type !== 'candles' ? c.line : lp >= cols.open[last]! ? c.up : c.down;
+      const lx = X(cols.time[last]! + tfMs / 2);
+      if (lx >= p.x && lx <= p.x + p.w) {
+        if (input.pulse !== undefined && input.pulse < 1) {
+          cmds.push({ k: 'alpha', a: 0.45 * (1 - input.pulse) });
+          cmds.push({ k: 'circle', x: lx, y, r: 3 + input.pulse * 13, fill: col });
+          cmds.push({ k: 'alpha', a: 1 });
+        }
+        if (s.type !== 'candles') cmds.push({ k: 'circle', x: lx, y, r: 3, fill: col });
+      }
       cmds.push({ k: 'line', x1: p.x, y1: y, x2: p.x + p.w, y2: y, color: col, width: 1, dash: [2, 3] });
       cmds.push({ k: 'rect', x: p.x + p.w + 1, y: y - fs * 0.5 - 4, w: s.axisW - 1, h: fs + 8, fill: col });
-      cmds.push({ k: 'text', text: formatPrice(lp, decimals), x: p.x + p.w + 8, y, color: c.onAccent, size: fs, align: 'left', baseline: 'middle', bold: true });
+      cmds.push({ k: 'text', text: formatPrice(lp, decimals), x: p.x + p.w + 8, y, color: col === c.down ? c.labelText : c.onAccent, size: fs, align: 'left', baseline: 'middle', bold: true });
     }
   }
 
@@ -224,6 +302,21 @@ export function buildScene(input: SceneInput): Scene {
     const tx = Math.min(Math.max(cx - tw / 2, p.x), p.x + p.w - tw);
     cmds.push({ k: 'rect', x: tx, y: p.y + p.h + 1, w: tw, h: s.axisH - 2, fill: c.labelBg });
     cmds.push({ k: 'text', text: tl, x: tx + tw / 2, y: p.y + p.h + s.axisH / 2, color: c.labelText, size: fs, align: 'center', baseline: 'middle' });
+    // Pointing at a marker dot: say what it is.
+    let near: (typeof scene.markerHits)[number] | null = null;
+    for (const h of scene.markerHits) if (Math.abs(ch.x - h.x) <= 9 && ch.y >= h.y - 22 && (!near || Math.abs(ch.x - h.x) < Math.abs(ch.x - near.x))) near = h;
+    if (near) {
+      const when = formatDateTime(near.marker.time, input.tzOffsetMs, true);
+      const maxW = Math.min(380, p.w - 16);
+      const text = truncate(when + ' \u00b7 ' + near.marker.label, maxW - 20, fs, measure);
+      const bw = measure(text, fs) + 20, bh = fs + 14;
+      const bx = Math.min(Math.max(near.x - bw / 2, p.x + 4), p.x + p.w - bw - 4), by = near.y - 14 - bh;
+      cmds.push({ k: 'rect', x: bx, y: by, w: bw, h: bh, fill: c.panel });
+      cmds.push({ k: 'rect', x: bx, y: by + bh - 1, w: bw, h: 1, fill: c.accent });
+      cmds.push({ k: 'text', text, x: bx + 10, y: by + bh / 2, color: c.labelText, size: fs, align: 'left', baseline: 'middle' });
+      cmds.push({ k: 'circle', x: near.x, y: near.y, r: 5.5, fill: c.accent });
+      cmds.push({ k: 'circle', x: near.x, y: near.y, r: 2, fill: c.background });
+    }
     // Pointing at a missing stretch too narrow for its label: say what it is next to the pointer.
     const band = bands.find((b) => ch.x >= b.x1 && ch.x <= b.x2 && !b.shown);
     if (band) {
@@ -242,13 +335,13 @@ export function buildScene(input: SceneInput): Scene {
     const op = cols.open[shown]!, cl = closeAt(shown);
     const d = Math.max(decimals, Math.min(2, decimalsForPrice(cl)));
     const pct = op ? ((cl - op) / op) * 100 : 0;
-    const col = cl >= op ? c.up : c.down;
+    const col = cl >= op ? c.positive : c.negative;
     const parts: [string, string][] = [
       ['O', formatPrice(op, d)], ['H', formatPrice(Math.max(cols.high[shown]!, cl), d)],
       ['L', formatPrice(Math.min(cols.low[shown]!, cl), d)], ['C', formatPrice(cl, d)],
     ];
     const change = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
-    let x = p.x + 10, y = p.y + 10;
+    let x = p.x + 10, y = p.y + 10 + o.topInset;
     const gapPx = 12;
     for (const [k, v] of parts) {
       const w = measure(k, fs) + 4 + measure(v, fs);
@@ -265,7 +358,7 @@ export function buildScene(input: SceneInput): Scene {
   const si = input.since;
   if (si && n) {
     const d = Math.max(decimals, Math.min(2, decimalsForPrice(si.to)));
-    const up = si.change >= 0, col = up ? c.up : c.down, sign = up ? '+' : '\u2212';
+    const up = si.change >= 0, col = up ? c.positive : c.negative, sign = up ? '+' : '\u2212';
     const head = 'Since ' + formatDateTime(si.time, input.tzOffsetMs, true) + ' \u00b7 ' + formatDuration(si.durationMs);
     const big = sign + Math.abs(si.changePct).toFixed(2) + '%';
     const abs = sign + formatPrice(Math.abs(si.change), d);
@@ -279,9 +372,11 @@ export function buildScene(input: SceneInput): Scene {
     for (const [k, v] of rows) w = Math.max(w, measure(k, fs) + 16 + measure(v, fs));
     w = Math.min(w + pad * 2 + 18, p.w - 16);
     const h = pad * 2 + lh + bigSize + 8 + rows.length * lh + (note ? lh : 0);
-    const bx = p.x + 8, by = p.y + 10 + (fs + 6) * (p.w < 420 ? 2 : 1) + 6;
+    const bx = p.x + 8, by = p.y + 10 + o.topInset + (fs + 6) * (p.w < 420 ? 2 : 1) + 6;
     if (by + h < p.y + p.h) {
-      cmds.push({ k: 'rect', x: bx, y: by, w, h, fill: c.panel });
+      const sa = input.sinceAlpha ?? 1;
+      if (sa < 1) cmds.push({ k: 'alpha', a: sa });
+      cmds.push({ k: 'rect', x: bx, y: by + (1 - sa) * 6, w, h, fill: c.panel });
       cmds.push({ k: 'rect', x: bx, y: by, w: 2, h, fill: c.accent });
       let y = by + pad;
       cmds.push({ k: 'text', text: head, x: bx + pad, y, color: c.text, size: fs, align: 'left', baseline: 'top' });
@@ -297,6 +392,7 @@ export function buildScene(input: SceneInput): Scene {
         y += lh;
       }
       if (note) cmds.push({ k: 'text', text: note, x: bx + pad, y, color: c.gap, size: fs, align: 'left', baseline: 'top' });
+      if (sa < 1) cmds.push({ k: 'alpha', a: 1 });
     }
   }
 
@@ -318,6 +414,14 @@ function candleOf(cols: Columns, i: number): Candle {
 
 export function inRect(r: Rect | null, x: number, y: number): boolean {
   return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+}
+
+/** Shorten text with an ellipsis until it fits `max` pixels. */
+export function truncate(text: string, max: number, size: number, measure: (t: string, size: number) => number): string {
+  if (measure(text, size) <= max) return text;
+  let t = text;
+  while (t.length > 1 && measure(t + '\u2026', size) > max) t = t.slice(0, Math.max(1, Math.floor(t.length * 0.9)));
+  return t.trimEnd() + '\u2026';
 }
 
 function compact(v: number): string {
