@@ -16,6 +16,8 @@ const TYPES: { id: ChartType; label: string }[] = [
 ];
 /** How many one-minute candles to have loaded before a timeframe looks right. */
 const DEPTH: Record<Timeframe, number> = { '1m': 2000, '5m': 2000, '15m': 5000, '1h': 10000, '4h': 20000, '1d': 20000 };
+/** The price source publishes a finished minute roughly this long after it ends. */
+const PUBLISH_DELAY = 30_000;
 const MAX_LOADED = 20000; // the chart's own cap on stored candles
 const OUTCOMES: { id: UpdateOutcome; label: string }[] = [
   { id: 'applied', label: 'Taken in' },
@@ -67,6 +69,9 @@ let tickStamps: number[] = [];
 let lostAt = 0;            // when live prices stopped, 0 while connected
 let dropUntil = 0;
 let testEvents = 0;
+let serverNewest = 0;      // start of the newest finished candle the server has given us
+let syncing = false;
+let backOnline = false;    // just reconnected: fetch the missed minutes straight away
 const counts: Record<Source, Partial<Record<UpdateOutcome, number>>> = { real: {}, test: {} };
 
 // ---------- chart ----------
@@ -101,6 +106,8 @@ async function loadReal(): Promise<void> {
   noMoreOlder = false;
   loadingOlder = false;
   historyError = '';
+  serverNewest = 0;
+  backOnline = false;
   lastTick = undefined;
   testEvents = 0;
   counts.real = {};
@@ -124,6 +131,7 @@ async function loadReal(): Promise<void> {
   chart.setHistory(candles);
   oldest = candles[0]?.time;
   loaded = candles.length;
+  serverNewest = candles.length ? candles[candles.length - 1].time : 0;
   ready = true;
   for (const e of pending) apply(e, 'real');
   pending = [];
@@ -169,17 +177,37 @@ function onTick(e: TickEvent): void {
   dirty = true;
 }
 
-/** After a reconnect: ask the server for the minutes we missed and let its record win. */
-async function reconcile(since: number): Promise<void> {
+/**
+ * Keep finished candles equal to the server's record.
+ * The price source publishes each minute about 40 seconds after it ends, so history is always a
+ * minute or two behind the live stream. This asks for whatever the server has finished since the
+ * last time and sends it as one 'reconcile'. It closes the hole between history and the first live
+ * price after loading, fills the minutes missed while disconnected, and replaces each candle built
+ * from live prices with the server's exact one.
+ */
+async function syncFinished(): Promise<void> {
+  if (!ready || syncing || !serverNewest) return;
+  const now = Date.now();
+  if (!backOnline && now < serverNewest + 2 * MINUTE + PUBLISH_DELAY) return; // nothing new can exist yet
   const id = loadId;
-  const minutes = Math.ceil((Date.now() - since) / MINUTE) + 3;
+  const report = backOnline;
+  backOnline = false;
+  syncing = true;
   try {
-    const candles = await feed.history(symbol, { count: Math.min(5000, minutes) });
-    if (id !== loadId || !ready || candles.length === 0) return;
-    const r = apply({ type: 'reconcile', candles }, 'real');
-    say(`Back online. Asked the server for the last ${candles.length} minutes: ${r.replaced ?? 0} candles replaced or added.`);
+    const count = Math.min(5000, Math.ceil((now - serverNewest) / MINUTE) + 1);
+    const candles = (await feed.history(symbol, { count })).filter((c) => c.time > serverNewest);
+    if (id !== loadId || !ready) return;
+    let replaced = 0;
+    if (candles.length) {
+      replaced = apply({ type: 'reconcile', candles }, 'real').replaced ?? 0;
+      serverNewest = candles[candles.length - 1].time;
+    }
+    if (report) say(`Back online. The server sent ${replaced} finished ${replaced === 1 ? 'minute' : 'minutes'} to fill what was missed. The newest minute follows once it is published.`);
   } catch {
-    say('Back online, but the missed minutes could not be fetched. Press "Reload real data".');
+    if (report && id === loadId) say('Back online, but the missed minutes could not be fetched yet. Trying again.');
+    if (report) backOnline = true;
+  } finally {
+    syncing = false;
   }
 }
 
@@ -190,10 +218,10 @@ feed.onStatus((s) => {
   const down = s === 'reconnecting' || s === 'offline';
   if (down && !lostAt && lastTickAt) lostAt = lastTickAt;
   if (s === 'live' && lostAt && was !== 'live') {
-    const since = lostAt;
     lostAt = 0;
     dropUntil = 0;
-    void reconcile(since);
+    backOnline = true;
+    void syncFinished();
   }
   renderStatus();
 });
@@ -288,7 +316,9 @@ const TESTS: Record<string, () => Promise<void> | void> = {
     let price = t.price;
     let sent = 0;
     const start = performance.now();
+    const id = loadId;
     await frames(10_000, (elapsed) => {
+      if (id !== loadId) return; // real data was reloaded: stop sending test prices
       const due = Math.floor((elapsed / 1000) * perSecond);
       for (; sent < due; sent++) {
         price = wobble(price, 0.0001);
@@ -296,6 +326,7 @@ const TESTS: Record<string, () => Promise<void> | void> = {
       }
       if (sent % 20 === 0) say(`Sending test prices at ${Math.round(perSecond)} per second: ${sent} so far.`);
     });
+    if (id !== loadId) return;
     const secs = (performance.now() - start) / 1000;
     say(`Sent ${sent} test prices in ${secs.toFixed(0)} seconds (${Math.round(sent / secs)} per second, 10 times the live rate). ${summary(tally)}`);
   },
@@ -445,6 +476,8 @@ setInterval(() => {
   renderReadout();
   if (dirty) { dirty = false; renderCounts(); }
 }, 250);
+
+setInterval(() => void syncFinished(), 10_000);
 
 // ---------- start ----------
 

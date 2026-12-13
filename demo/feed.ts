@@ -54,6 +54,7 @@ export function createFeed({ relayUrl }: { relayUrl: string }): Feed {
     sock.onopen = () => {
       if (ws !== sock) return;
       for (const symbol of listeners.keys()) send({ action: 'subscribe', symbol });
+      lastTickAt = Date.now(); // start the silence clock, so a connection that never sends a price is also replaced
     };
     sock.onmessage = (m) => {
       if (ws !== sock) return;
