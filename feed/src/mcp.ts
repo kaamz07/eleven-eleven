@@ -26,7 +26,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         symbol: str('Market symbol, e.g. BTC/USD, EUR/USD, AAPL. Call list_symbols for the full list.'),
-        timeframe: str('Candle size. Default 1m.', { enum: ['1m', '5m', '15m', '1h', '4h', '1d'] }),
+        timeframe: str('Candle size. Default 1m.', { enum: ['1m', '5m', '15m', '1h', '4h', '1d', '1w'] }),
         candles: { type: 'integer', description: 'How many candles to read, newest last. Default 120.', minimum: 2, maximum: 5000 },
         since: { type: 'integer', description: 'Optional time in milliseconds. Adds "since here" numbers: the move from that moment to the newest price.' },
       },

@@ -53,7 +53,7 @@ Build it yourself: `npm install && npm run build` (output in `dist/`, with type 
 ```ts
 const chart = createChart(element, { type: 'candles', timeframe: '1m' });
 
-// 1. History: one-minute candles, times in milliseconds.
+// 1. History: one-minute candles, times in milliseconds. (Other lengths: set `baseIntervalMs` when creating.)
 chart.setHistory([{ time: 1797150000000, open: 48200, high: 48230, low: 48190, close: 48221, volume: 3.2 }]);
 
 // 2. Live prices. The chart never opens a connection itself: your page owns the feed.
@@ -81,7 +81,7 @@ chart.destroy();
 | `prependHistory(candles)` | Adds older candles on the left without moving the view. |
 | `update(event)` | One entry point for `tick`, `candle`, `reconcile` and `status` events. Always returns what happened. |
 | `setTimeframe(tf)` | `'1m' '5m' '15m' '1h' '4h' '1d'`. Keeps the same moment in the middle of the view. |
-| `setOptions(partial)` | Type (`candles`, `line`, `area`), `theme` (`dark`, `light`), colours, font, decimals, time zone, `topInset`, `volume`, `highLow`, `motion`, `indicators`, `historyGapNote`. |
+| `setOptions(partial)` | Type (`candles`, `line`, `area`), `theme` (`dark`, `light`), colours, font, decimals, time zone, `topInset`, `volume`, `highLow`, `motion`, `indicators`, `historyGapNote`, `quietGapMs`. |
 | `getView()` / `setView(range)` / `goLive()` | Read or set the visible time span; jump back to the newest candle. |
 | `setAnchor(time \| null)` / `getSince()` | Start, clear or read a "Since here" measurement. |
 | `setMarkers(markers)` | Dots on the time axis for moments worth pointing at (the demo uses them for headlines). Tapping one measures "Since here" from it. |
@@ -181,7 +181,7 @@ The short version (full table with examples in [docs/UPDATE_RULES.md](docs/UPDAT
 ## Tests
 
 ```
-npm test          # 59 tests in plain Node, no browser
+npm test          # 61 tests in plain Node, no browser
 npm run typecheck
 npm run build     # prints the bundle size and fails over 30 KB gzipped
 ```
@@ -215,7 +215,9 @@ Budget: 30 KB gzipped.
 - One price series per chart. Four indicators; no drawing tools.
 - Volume bars are drawn only when the data has volume. Twelve Data sends it for stocks and ETFs, and none for crypto and forex pairs.
 - The time axis is continuous, so a market that shuts overnight shows the closed hours as a marked "market closed" band.
-- Larger timeframes are built from the one-minute candles in memory (20,000 by default, about 14 days), so `1d` shows at most that much.
+- History depth follows the candle length you load. The demo loads minutes for `1m` to `15m`, Twelve Data's own hourly candles for `1h` and `4h` (about 7 months, more on scroll) and daily candles for `1d` and `1w` (years, back to the first day the source has). There are no monthly candles.
+- Switching between those three groups in the demo reloads the chart, so a "Since here" pick does not carry across. The stress buttons need minute data, so they run on `1m` to `15m`.
+- A stock's hourly candles start on the half hour (the US open is 14:30 UTC); they are drawn on the hour they fall in.
 - Twelve Data stamps live prices to the minute, so order within a minute is arrival order.
 - Canvas only. The Flutter port is documented, not built.
 - "Since here" keeps one anchor at a time.

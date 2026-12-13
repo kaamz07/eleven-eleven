@@ -129,6 +129,7 @@ export function calendar(t: number, tzOffsetMs: number) {
 /** Axis label: the date at midnight, otherwise the clock time. */
 export function formatTick(t: number, step: number, tzOffsetMs: number): string {
   const c = calendar(t, tzOffsetMs);
+  if (step >= 30 * D) return MONTHS[c.month - 1] + ' ' + c.year;
   if (step >= D || (c.hour === 0 && c.minute === 0)) return c.day + ' ' + MONTHS[c.month - 1];
   return pad2(c.hour) + ':' + pad2(c.minute);
 }

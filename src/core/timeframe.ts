@@ -19,13 +19,23 @@ export interface Columns {
  * (a 5-minute candle starts at :00, :05, ...). A bucket with no base candles produces
  * no candle at all: missing time is never invented.
  */
+const WEEK = 604_800_000;
+/** 1 January 1970 was a Thursday, so weeks counted from zero would start on Thursdays. Start them on Monday. */
+const WEEK_SHIFT = 4 * 86_400_000;
+
+/** Start of the candle of length tfMs that contains time t. */
+export function bucketStart(t: number, tfMs: number): number {
+  const shift = tfMs === WEEK ? WEEK_SHIFT : 0;
+  return Math.floor((t - shift) / tfMs) * tfMs + shift;
+}
+
 export function aggregate(src: Omit<Columns, 'count'>, tfMs: number): Columns {
   const n = src.length;
   const time: number[] = [], open: number[] = [], high: number[] = [], low: number[] = [];
   const close: number[] = [], volume: number[] = [], count: number[] = [];
   let k = -1, bucket = NaN;
   for (let i = 0; i < n; i++) {
-    const b = Math.floor(src.time[i]! / tfMs) * tfMs;
+    const b = bucketStart(src.time[i]!, tfMs);
     if (b !== bucket) {
       bucket = b; k++;
       time[k] = b; open[k] = src.open[i]!; high[k] = src.high[i]!; low[k] = src.low[i]!;

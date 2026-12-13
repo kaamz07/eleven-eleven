@@ -10,7 +10,7 @@ export interface Candle {
   volume?: number;
 }
 
-export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
+export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1d' | '1w';
 
 export const TIMEFRAME_MS: Record<Timeframe, number> = {
   '1m': 60_000,
@@ -19,6 +19,7 @@ export const TIMEFRAME_MS: Record<Timeframe, number> = {
   '1h': 3_600_000,
   '4h': 14_400_000,
   '1d': 86_400_000,
+  '1w': 604_800_000,
 };
 
 export type ChartType = 'candles' | 'line' | 'area';
@@ -158,6 +159,11 @@ export interface ChartOptions {
   indicators: Indicator[];
   /** Why a hole in the history is there, shown on its band. A market that shuts overnight can say "market closed". Default "missing in history". */
   historyGapNote: string;
+  /**
+   * Holes up to this long are expected and left blank instead of being marked as missing: a stock's
+   * weekend on daily candles, for example. Default 0, which marks every hole.
+   */
+  quietGapMs: number;
   fontFamily: string;
   fontSize: number;
   /** Decimal places for prices. Default: worked out from the data. */

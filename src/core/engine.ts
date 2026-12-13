@@ -4,7 +4,7 @@ import type { Candle, ChartOptions, Marker, Timeframe, UpdateEvent, UpdateResult
 import { TIMEFRAME_MS } from './types.ts';
 import { type CandleStore, createStore, prepend, setAll } from './store.ts';
 import { type FeedState, applyCandle, applyTick, createFeedState, gapsBetween, noteStatus, reconcile, resetFeedState } from './rules.ts';
-import { type Columns, aggregate } from './timeframe.ts';
+import { type Columns, aggregate, bucketStart } from './timeframe.ts';
 import * as S from './state.ts';
 import { type Scene, buildScene } from './scene.ts';
 import { since } from './since.ts';
@@ -113,7 +113,7 @@ export function setAnchor(e: Engine, time: number | null): void {
   if (time !== null) {
     const tf = tfMs(e), s = e.store;
     if (!s.length) return;
-    time = Math.min(Math.max(Math.floor(time / tf) * tf, s.time[0]!), s.time[s.length - 1]!);
+    time = Math.min(Math.max(bucketStart(time, tf), s.time[0]!), s.time[s.length - 1]!);
   }
   e.state = S.setAnchor(e.state, time);
 }
@@ -154,10 +154,10 @@ function liveSince(info: SinceInfo | null, liveClose?: number): SinceInfo | null
 }
 
 export function describe(e: Engine, tzOffsetMs: number): string {
-  return describeView(columns(e), tfMs(e), e.state.view, tzOffsetMs, e.state.status, sinceInfo(e));
+  return describeView(columns(e), tfMs(e), e.state.view, tzOffsetMs, e.state.status, sinceInfo(e), e.options.quietGapMs);
 }
 
 /** What is on screen, as data. */
 export function read(e: Engine, tzOffsetMs: number): ChartReading | null {
-  return readView(columns(e), tfMs(e), e.state.view, tzOffsetMs, e.state.status, sinceInfo(e));
+  return readView(columns(e), tfMs(e), e.state.view, tzOffsetMs, e.state.status, sinceInfo(e), e.options.quietGapMs);
 }

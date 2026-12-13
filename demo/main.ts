@@ -14,7 +14,7 @@ import type { News } from './news.ts';
 type Source = 'real' | 'test';
 
 const MINUTE = 60_000;
-const TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
+const TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'];
 const icon = (paths: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 const TYPES: { id: ChartType; label: string; icon: string }[] = [
   { id: 'candles', label: 'Candles', icon: icon('<path d="M8 3.5v3M8 15.5v5M16 3.5v5M16 17.5v3"/><rect x="5.5" y="6.5" width="5" height="9" rx="1"/><rect x="13.5" y="8.5" width="5" height="9" rx="1"/>') },
@@ -22,7 +22,7 @@ const TYPES: { id: ChartType; label: string; icon: string }[] = [
   { id: 'area', label: 'Area', icon: icon('<path d="M3.5 15 9 9l4.5 4 7-7.5"/><path class="fill" opacity="0.35" d="M3.5 15 9 9l4.5 4 7-7.5V20h-17z"/>') },
 ];
 const CANDLE_NAME: Record<Timeframe, string> = {
-  '1m': '1 minute', '5m': '5 minute', '15m': '15 minute', '1h': '1 hour', '4h': '4 hour', '1d': '1 day',
+  '1m': '1 minute', '5m': '5 minute', '15m': '15 minute', '1h': '1 hour', '4h': '4 hour', '1d': '1 day', '1w': '1 week',
 };
 const DAY = 24 * 60 * MINUTE;
 /** A market that does not trade all week counts as closed once its newest candle is this old and no live price has come. */
@@ -31,8 +31,15 @@ const CLOSED_AFTER = 5 * MINUTE;
 const SESSION_BREAK = 4 * 60 * MINUTE;
 /** Height the chart needs under the price overlay to draw its "Since here" numbers. */
 const SINCE_ROOM = 235;
-/** How many one-minute candles to have loaded before a timeframe looks right. */
-const DEPTH: Record<Timeframe, number> = { '1m': 2000, '5m': 2000, '15m': 5000, '1h': 10000, '4h': 20000, '1d': 20000 };
+const HOUR = 60 * MINUTE;
+/**
+ * The candle length loaded from the server for each timeframe. Minutes for the short ones; for the
+ * long ones the source's own hourly and daily candles, so 1h reaches back months and 1d and 1w years.
+ */
+const BASE: Record<Timeframe, number> = { '1m': MINUTE, '5m': MINUTE, '15m': MINUTE, '1h': HOUR, '4h': HOUR, '1d': DAY, '1w': DAY };
+const INTERVAL = new Map<number, '1min' | '1h' | '1day'>([[MINUTE, '1min'], [HOUR, '1h'], [DAY, '1day']]);
+/** How many loaded candles (of that length) a timeframe needs before it looks right. */
+const DEPTH: Record<Timeframe, number> = { '1m': 2000, '5m': 2000, '15m': 5000, '1h': 5000, '4h': 10000, '1d': 5000, '1w': 5000 };
 /** The price source publishes a finished minute roughly this long after it ends. */
 const PUBLISH_DELAY = 30_000;
 const MAX_LOADED = 20000; // the chart's own cap on stored candles
@@ -121,7 +128,9 @@ let tickStamps: number[] = [];
 let lostAt = 0;            // when live prices stopped, 0 while connected
 let dropUntil = 0;
 let testEvents = 0;
-let serverNewest = 0;      // start of the newest finished candle the server has given us
+let serverNewest = 0;      // start of the newest finished one-minute candle the server has given us
+let baseMs = BASE[timeframe]; // length of the candles the chart holds
+let longNewest = 0;        // on hourly or daily candles: start of the newest one the server has given us
 let syncing = false;
 let backOnline = false;    // just reconnected: fetch the missed minutes straight away
 const counts: Record<Source, Partial<Record<UpdateOutcome, number>>> = { real: {}, test: {} };
@@ -131,7 +140,7 @@ const indicators = initIndicators($('ind'), $<HTMLButtonElement>('ind-toggle'), 
 // ---------- chart ----------
 
 function mountChart(): void {
-  chart = createChart(chartEl, { type: chartType, timeframe });
+  chart = createChart(chartEl, { type: chartType, timeframe, baseIntervalMs: baseMs });
   offView = chart.on('view', (v) => {
     if (oldest !== undefined && v.from < oldest + (v.to - v.from) * 0.25) void loadOlder(2000);
   });
@@ -154,7 +163,10 @@ function styleChart(): void {
   const below = head.offsetTop + head.offsetHeight + 8;
   const topInset = chartEl.clientHeight - below >= SINCE_ROOM ? Math.round(below) : 0;
   // A market that shuts has honest holes overnight and at weekends: say so on them.
-  chart.setOptions({ theme, topInset, indicators: indicators.current(), priceDecimals: market.decimals, historyGapNote: market.always ? 'missing in history' : 'market closed' });
+  chart.setOptions({ theme, topInset, indicators: indicators.current(), priceDecimals: market.decimals, historyGapNote: market.always ? 'missing in history' : 'market closed',
+    // On daily candles a weekend or holiday is not missing data, so it is left blank rather than banded.
+    quietGapMs: !market.always && baseMs === DAY ? 4 * DAY : 0,
+  });
 }
 
 function apply(event: UpdateEvent, source: Source, tally?: Partial<Record<UpdateOutcome, number>>): UpdateResult {
@@ -180,6 +192,7 @@ async function loadReal(): Promise<void> {
   loadingOlder = false;
   historyError = '';
   serverNewest = 0;
+  longNewest = 0;
   backOnline = false;
   lastTick = undefined;
   testEvents = 0;
@@ -190,8 +203,17 @@ async function loadReal(): Promise<void> {
   const forSymbol = symbol;
   unsubscribe = feed.subscribe(forSymbol, (e) => onTick(e));
   let candles: Candle[];
+  let shown: Candle[];
   try {
-    candles = await feed.history(forSymbol, { count: 2000 });
+    // The header (price, change, open or closed) always reads recent minutes. A long timeframe also loads its own candles.
+    const base = baseMs;
+    const [minutes, long] = await Promise.all([
+      feed.history(forSymbol, { count: 2000 }),
+      base === MINUTE ? undefined : feed.history(forSymbol, { count: 5000, interval: INTERVAL.get(base) }),
+    ]);
+    if (id !== loadId) return;
+    candles = minutes;
+    shown = long ?? minutes;
   } catch {
     if (id !== loadId) return;
     historyError = 'Could not load price history. Retrying';
@@ -201,9 +223,10 @@ async function loadReal(): Promise<void> {
   }
   if (id !== loadId) return;
   seed = candles;
-  chart.setHistory(candles);
-  oldest = candles[0]?.time;
-  loaded = candles.length;
+  chart.setHistory(shown);
+  oldest = shown[0]?.time;
+  loaded = shown.length;
+  longNewest = baseMs === MINUTE || !shown.length ? 0 : shown[shown.length - 1].time;
   serverNewest = candles.length ? candles[candles.length - 1].time : 0;
   ready = true;
   for (const e of pending) apply(e, 'real');
@@ -217,7 +240,7 @@ async function loadOlder(count: number): Promise<void> {
   const id = loadId;
   loadingOlder = true;
   try {
-    const older = await feed.history(symbol, { before: oldest, count: Math.min(count, MAX_LOADED - loaded) });
+    const older = await feed.history(symbol, { before: oldest, count: Math.min(count, MAX_LOADED - loaded), interval: INTERVAL.get(baseMs) });
     if (id !== loadId) return;
     if (older.length === 0) { noMoreOlder = true; return; }
     chart.prependHistory(older);
@@ -230,7 +253,7 @@ async function loadOlder(count: number): Promise<void> {
   }
 }
 
-/** Longer candles need more minutes loaded. Fetch them quietly in the background. */
+/** Longer candles need more history loaded. Fetch it quietly in the background. */
 async function ensureDepth(): Promise<void> {
   const id = loadId;
   while (id === loadId && ready && !noMoreOlder && loaded < DEPTH[timeframe]) {
@@ -271,8 +294,11 @@ async function syncFinished(): Promise<void> {
     const candles = (await feed.history(symbol, { count })).filter((c) => c.time > serverNewest);
     if (id !== loadId || !ready) return;
     let replaced = 0;
+    if (baseMs !== MINUTE) await syncLong(id, now, report);
+    if (id !== loadId || !ready) return;
     if (candles.length) {
-      replaced = apply({ type: 'reconcile', candles }, 'real').replaced ?? 0;
+      // On hourly or daily candles the minutes only feed the header; the chart is reconciled by syncLong.
+      if (baseMs === MINUTE) replaced = apply({ type: 'reconcile', candles }, 'real').replaced ?? 0;
       // Keep our own copy of history in step, so the header price and its change follow the newest finished candle.
       const have = seed.length ? seed[seed.length - 1].time : 0;
       const fresh = candles.filter((c) => c.time > have);
@@ -282,7 +308,8 @@ async function syncFinished(): Promise<void> {
       const settled = Math.min(candles[candles.length - 1].time, (lastTick ? lastTick.time : Infinity) - MINUTE);
       serverNewest = Math.max(serverNewest, settled);
     }
-    if (report) {
+    if (report && baseMs !== MINUTE) say('Back online. Finished candles are checked against the server\'s record.');
+    else if (report) {
       say(replaced
         ? `Back online. The server sent ${replaced} finished ${replaced === 1 ? 'minute' : 'minutes'} to fill what was missed.`
         : 'Back online. No whole minute was missed, so there is no hole to fill. The minutes that lost some prices are replaced by the server\'s record as soon as it publishes them (under a minute).');
@@ -293,6 +320,18 @@ async function syncFinished(): Promise<void> {
   } finally {
     syncing = false;
   }
+}
+
+/** On hourly or daily candles: once a candle has finished, replace it with the server's own record of it. */
+async function syncLong(id: number, now: number, force: boolean): Promise<void> {
+  if (!longNewest || (!force && now < longNewest + baseMs + PUBLISH_DELAY)) return;
+  const count = Math.min(5000, Math.ceil((now - longNewest) / baseMs) + 2);
+  const got = await feed.history(symbol, { count, interval: INTERVAL.get(baseMs) });
+  if (id !== loadId || !ready || !got.length) return;
+  // The newest one is still forming, and live prices own it.
+  const done = got.slice(0, -1).filter((c) => c.time >= longNewest);
+  if (done.length) apply({ type: 'reconcile', candles: done }, 'real');
+  longNewest = Math.max(longNewest, got[got.length - 1].time);
 }
 
 feed.onStatus((s) => {
@@ -477,6 +516,17 @@ picker.addEventListener('keydown', (e) => {
 
 pills($('timeframes'), TIMEFRAMES.map((t) => ({ id: t, label: t })), () => timeframe, (t) => {
   timeframe = t;
+  if (BASE[t] !== baseMs) {
+    // Crossing between minute, hourly and daily data: the chart is rebuilt on the new candle length and reloaded.
+    baseMs = BASE[t];
+    ready = false;
+    offView();
+    offSince();
+    chart.destroy();
+    mountChart();
+    void loadReal();
+    return;
+  }
   chart.setTimeframe(t);
   renderStatus();
   void ensureDepth();
@@ -660,6 +710,8 @@ $('tests').addEventListener('click', (ev) => {
   const btn = (ev.target as HTMLElement).closest('button');
   const name = btn?.dataset.test;
   if (!btn || !name || running.has(name)) return;
+  // The tests send prices minutes apart, so they need one-minute candles underneath.
+  if (baseMs !== MINUTE) { say('The stress tests work on one-minute data. Switch to 1m, 5m or 15m, then run them.'); return; }
   running.add(name);
   btn.disabled = true;
   Promise.resolve()

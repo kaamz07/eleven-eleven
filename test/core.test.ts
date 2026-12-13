@@ -624,3 +624,53 @@ test('the MCP server lists its tools and answers calls through the same sources'
   const batch = (await mcp([{ jsonrpc: '2.0', id: 1, method: 'ping' }, { jsonrpc: '2.0', method: 'notifications/initialized' }], src)).body as any[];
   assert.equal(batch.length, 1);
 });
+
+test('weekly candles start on Monday, and long candles can be built from daily ones', async () => {
+  const { bucketStart } = await import('../src/core/timeframe.ts');
+  const DAYMS = 86_400_000, WEEK = 7 * DAYMS;
+  const monday = Date.UTC(2026, 11, 7); // Monday 7 December 2026
+  assert.equal(new Date(monday).getUTCDay(), 1);
+  assert.equal(bucketStart(monday, WEEK), monday);
+  assert.equal(bucketStart(monday + 6 * DAYMS + 23 * 3_600_000, WEEK), monday);
+  assert.equal(bucketStart(monday - 1, WEEK), monday - WEEK);
+  assert.equal(bucketStart(monday + 5 * 3_600_000, DAYMS), monday); // other lengths are unchanged
+
+  // Fourteen daily candles from a Monday make exactly two weekly candles.
+  const days: Candle[] = [];
+  for (let i = 0; i < 14; i++) days.push({ time: monday + i * DAYMS, open: 100 + i, high: 110 + i, low: 90 + i, close: 101 + i, volume: 1 });
+  const e = E.createEngine(mergeOptions(DEFAULT_OPTIONS, { baseIntervalMs: DAYMS, timeframe: '1w' }));
+  E.setHistory(e, days);
+  const w = E.columns(e);
+  assert.equal(w.length, 2);
+  assert.deepEqual([w.time[0], w.time[1]], [monday, monday + WEEK]);
+  assert.deepEqual([w.open[0], w.high[0], w.low[0], w.close[0], w.volume[0]], [100, 116, 90, 107, 7]);
+  // A live price lands in the newest daily candle, and so in the newest week.
+  E.update(e, { type: 'tick', time: monday + 13 * DAYMS + 5 * 3_600_000, price: 500 }, monday + 13 * DAYMS + 5 * 3_600_000);
+  const w2 = E.columns(e);
+  assert.equal(w2.length, 2);
+  assert.equal(w2.close[1], 500);
+  assert.equal(w2.high[1], 500);
+});
+
+test('the agent endpoint asks for hourly and daily candles on long timeframes', async () => {
+  const { agent } = await import('../feed/src/agent.ts');
+  const asked: (string | undefined)[] = [];
+  const DAYMS = 86_400_000;
+  const start = Date.UTC(2026, 0, 5);
+  const src = {
+    candles: async (_s: string, n: number, interval?: string) => {
+      asked.push(interval);
+      const step = interval === '1day' ? DAYMS : interval === '1h' ? 3_600_000 : MIN;
+      const out: Candle[] = [];
+      for (let i = 0; i < Math.min(n, 300); i++) out.push({ time: start + i * step, open: 10, high: 12, low: 9, close: 11 });
+      return { candles: out };
+    },
+    headlines: async () => [],
+  };
+  for (const tf of ['15m', '4h', '1d', '1w']) {
+    const r = await agent(new URL(`https://x/agent?symbol=BTC/USD&timeframe=${tf}&candles=10`), src);
+    assert.equal(r.status, 200);
+    assert.equal((r.body as { reading: { candles: number } }).reading.candles, 10);
+  }
+  assert.deepEqual(asked, ['1min', '1h', '1day', '1day']);
+});

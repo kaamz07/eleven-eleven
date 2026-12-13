@@ -2,7 +2,7 @@
 // It never draws. A painter (canvas today, Flutter tomorrow) plays the list back.
 import type { Candle, ChartOptions, CrosshairInfo, Gap, Marker, SinceInfo } from './types.ts';
 import type { Columns } from './timeframe.ts';
-import { nearestIndex, visibleRange } from './timeframe.ts';
+import { bucketStart, nearestIndex, visibleRange } from './timeframe.ts';
 import {
   type PriceRange, decimalsForPrice, decimalsForStep, fitPrice, formatDateTime, formatDuration, formatPrice,
   formatTick, priceTicks, priceToY, timeStep, timeTicks, timeToX, xToTime, yToPrice,
@@ -162,7 +162,7 @@ export function buildScene(input: SceneInput): Scene {
     // ---- since here: tint from the chosen candle to now, and mark its starting price ----
     const si = input.since;
     if (si) {
-      const ax = X(Math.floor(si.time / tfMs) * tfMs);
+      const ax = X(bucketStart(si.time, tfMs));
       const bx = X(cols.time[last]! + tfMs);
       if (bx > p.x && ax < p.x + p.w) {
         const x1 = Math.max(p.x, ax), x2 = Math.min(p.x + p.w, bx);
@@ -176,7 +176,7 @@ export function buildScene(input: SceneInput): Scene {
     // ---- honest gaps: missing time is shown as a marked band, never joined ----
     for (let i = lo; i < hi; i++) {
       const from = cols.time[i - 1]! + tfMs, to = cols.time[i]!;
-      if (to <= from) continue;
+      if (to - from <= Math.max(0, o.quietGapMs)) continue;
       const x1 = Math.max(p.x - 2, X(from)), x2 = Math.min(p.x + p.w + 2, X(to));
       if (x2 - x1 < 1) continue;
       cmds.push({ k: 'rect', x: x1, y: p.y, w: x2 - x1, h: p.h, fill: c.gapFill });
@@ -226,7 +226,7 @@ export function buildScene(input: SceneInput): Scene {
         if (bodyW >= 3) cmds.push({ k: 'rect', x: cx - bodyW / 2, y: top, w: bodyW, h: bh, fill: col });
         else cmds.push({ k: 'rect', x: cx - bodyW / 2, y: Y(hi2), w: bodyW, h: Math.max(1, Y(lo2) - Y(hi2)), fill: col });
         // A larger candle built from fewer small candles than it should have: mark it as incomplete.
-        if (expected > 1 && i !== last && i !== 0 && cols.count[i]! < expected && bodyW >= 3) {
+        if (expected > 1 && !o.quietGapMs && i !== last && i !== 0 && cols.count[i]! < expected && bodyW >= 3) {
           cmds.push({ k: 'rect', x: cx - 1.5, y: Y(lo2) + 4, w: 3, h: 3, fill: c.gap });
         }
       }

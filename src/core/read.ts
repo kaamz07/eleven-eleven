@@ -11,7 +11,7 @@ const last = (v: Float64Array): number | null => {
   return x === undefined || x !== x ? null : x;
 };
 
-export function read(cols: Columns, tfMs: number, view: ViewRange, tzOffsetMs: number, status: FeedStatus, si: SinceInfo | null): ChartReading | null {
+export function read(cols: Columns, tfMs: number, view: ViewRange, tzOffsetMs: number, status: FeedStatus, si: SinceInfo | null, quietGapMs = 0): ChartReading | null {
   const [a, b] = visibleRange(cols, tfMs, view.from, view.to);
   if (b <= a) return null;
   let hi = a, lo = a, sum = 0, volume = 0, missingMs = 0;
@@ -25,7 +25,8 @@ export function read(cols: Columns, tfMs: number, view: ViewRange, tzOffsetMs: n
     volume += cols.volume[i]!;
     if (i > a) {
       const hole = cols.time[i]! - cols.time[i - 1]! - tfMs;
-      if (hole > 0) { gaps.push({ from: cols.time[i - 1]! + tfMs, to: cols.time[i]!, missingMs: hole }); missingMs += hole; }
+      if (hole > quietGapMs) { gaps.push({ from: cols.time[i - 1]! + tfMs, to: cols.time[i]!, missingMs: hole }); missingMs += hole; }
+      else if (hole > 0) { /* an expected break, such as a weekend: neither a gap nor a move */ }
       else if (cols.close[i - 1]!) { const r = (cols.close[i]! - cols.close[i - 1]!) / cols.close[i - 1]!; sq += r * r; moves++; }
     }
   }
@@ -48,6 +49,6 @@ export function read(cols: Columns, tfMs: number, view: ViewRange, tzOffsetMs: n
       bollinger20: last(bb.values) === null ? null : { upper: last(bb.upper!)!, middle: last(bb.values)!, lower: last(bb.lower!)! },
     },
     gaps, missingMs, feed: status, since: si,
-    summary: describe(cols, tfMs, view, tzOffsetMs, status, si),
+    summary: describe(cols, tfMs, view, tzOffsetMs, status, si, quietGapMs),
   };
 }

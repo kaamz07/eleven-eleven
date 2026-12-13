@@ -6,14 +6,14 @@ import { decimalsForPrice, formatDateTime, formatDuration, formatPrice } from '.
 
 const pct = (v: number) => (v >= 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(2) + '%';
 
-export function describe(cols: Columns, tfMs: number, view: ViewRange, tzOffsetMs: number, status: FeedStatus, si: SinceInfo | null): string {
+export function describe(cols: Columns, tfMs: number, view: ViewRange, tzOffsetMs: number, status: FeedStatus, si: SinceInfo | null, quietGapMs = 0): string {
   const [a, b] = visibleRange(cols, tfMs, view.from, view.to);
   if (b <= a) return cols.length ? 'Price chart. No data in this part of the chart.' : 'Price chart. Waiting for data.';
   let high = -Infinity, low = Infinity, gaps = 0, missing = 0;
   for (let i = a; i < b; i++) {
     if (cols.high[i]! > high) high = cols.high[i]!;
     if (cols.low[i]! < low) low = cols.low[i]!;
-    if (i > a && cols.time[i]! - cols.time[i - 1]! > tfMs) { gaps++; missing += cols.time[i]! - cols.time[i - 1]! - tfMs; }
+    if (i > a && cols.time[i]! - cols.time[i - 1]! - tfMs > quietGapMs) { gaps++; missing += cols.time[i]! - cols.time[i - 1]! - tfMs; }
   }
   const first = cols.open[a]!, last = cols.close[b - 1]!;
   const d = Math.abs(last) >= 100 ? 2 : Math.max(4, decimalsForPrice(last));

@@ -25,7 +25,7 @@ const chart = createChart(container, options?);        // container: any sized H
 chart.setHistory(candles);          // replace all data. Candles sorted oldest first.
 chart.prependHistory(candles);      // older candles, when the user scrolls back
 chart.update(event);                // one live event; returns UpdateResult (what the rules did)
-chart.setTimeframe('5m');           // '1m' | '5m' | '15m' | '1h' | '4h' | '1d'
+chart.setTimeframe('5m');           // '1m' | '5m' | '15m' | '1h' | '4h' | '1d' | '1w'
 chart.setOptions({ type: 'line' }); // partial options: colours, sizes, type
 chart.resize();                     // also automatic
 chart.getView();                    // { from, to } in ms

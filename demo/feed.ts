@@ -3,7 +3,7 @@ import type { Candle, FeedStatus, TickEvent } from '../src/index.ts';
 
 export interface Feed {
   /** One-minute candles, oldest first. `before` (ms) asks for candles strictly older than that time. */
-  history(symbol: string, opts?: { before?: number; count?: number }): Promise<Candle[]>;
+  history(symbol: string, opts?: { before?: number; count?: number; interval?: '1min' | '1h' | '1day' }): Promise<Candle[]>;
   /** Live raw prices for one symbol. Returns a function that stops them. */
   subscribe(symbol: string, onTick: (e: TickEvent) => void): () => void;
   /** Called with the current status straight away, then on every change. */
@@ -135,6 +135,7 @@ export function createFeed({ relayUrl }: { relayUrl: string }): Feed {
     async history(symbol, opts = {}) {
       const q = new URLSearchParams({ symbol, count: String(opts.count ?? 1000) });
       if (opts.before !== undefined) q.set('before', String(Math.floor(opts.before)));
+      if (opts.interval && opts.interval !== '1min') q.set('interval', opts.interval);
       const r = await fetch(`${base}/history?${q}`);
       if (!r.ok) throw new Error(`History request failed (${r.status})`);
       const body = (await r.json()) as { candles?: Candle[] };

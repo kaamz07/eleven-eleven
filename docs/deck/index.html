@@ -125,7 +125,7 @@ high   [ …             ]
 low    [ …             ]
 close  [ …             ]
 volume [ …             ]</pre>
-  </div><div class="col"><ul><li><b>Never grows.</b> 20,000 candles by default, about 14 days of minutes.</li><li><b>When full</b>, the oldest candle is dropped for each new one, and counted.</li><li><b>No object per candle</b>, so live updates create no garbage.</li><li><b>Sorted by time</b>, so finding a candle is a binary search.</li><li><b>Drawing cost follows the screen</b>: only candles in view are touched.</li></ul></div></div><span class="n">7</span></section>
+  </div><div class="col"><ul><li><b>Never grows.</b> 20,000 candles by default. Minutes, hours or days: your choice.</li><li><b>When full</b>, the oldest candle is dropped for each new one, and counted.</li><li><b>No object per candle</b>, so live updates create no garbage.</li><li><b>Sorted by time</b>, so finding a candle is a binary search.</li><li><b>Drawing cost follows the screen</b>: only candles in view are touched.</li></ul></div></div><span class="n">7</span></section>
 
 <section class="s"><div class="k">Correctness</div><h1>Every event gets a stated answer</h1>
   <div class="body"><div class="col" style="flex:1.5"><table>

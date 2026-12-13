@@ -206,7 +206,7 @@ sequenceDiagram
 
 ## 8. Timeframes
 
-Only one-minute candles are stored. `5m`, `15m`, `1h`, `4h` and `1d` are built by **one function** (`aggregate` in `src/core/timeframe.ts`): first open, highest high, lowest low, last close, summed volume. The result is cached until the data changes.
+The chart stores candles of one length (`baseIntervalMs`, one minute by default). Longer timeframes (`5m` up to `1w`) are built by **one function** (`aggregate` in `src/core/timeframe.ts`): first open, highest high, lowest low, last close, summed volume. The result is cached until the data changes.
 
 Switching timeframe keeps the same moment on screen: the live edge if you were following it, otherwise the middle of the view.
 
@@ -403,14 +403,15 @@ The whole public interface is in the [README](../README.md#public-interface). Wo
 | Library size | 17.0 KB gzipped (budget 30 KB) |
 | Runtime dependencies | 0 |
 | Tests | 59, in plain Node |
-| Candles in memory | 20,000 by default (about 14 days of minutes), fixed |
+| Candles in memory | 20,000 by default, fixed |
+| History reach in the demo | minutes: about 14 days · hourly: months · daily: years, back to the source's first day |
 | Draw cost | Follows candles on screen, not candles stored |
 | Work when idle | None |
 
 **Honest limits**
 
 - One price series per chart. Four indicators; no drawing tools.
-- Larger timeframes are built from the one-minute candles in memory, so `1d` shows at most about 14 candles.
+- History depth follows the candle length loaded. The demo loads minutes for `1m` to `15m`, the source's own hourly candles for `1h` and `4h`, and daily candles for `1d` and `1w`. Crossing between those groups reloads the chart. There are no monthly candles.
 - The time axis is continuous clock time: a closed market shows as a labelled gap, not a squeezed axis.
 - Twelve Data stamps live prices to the minute, so order within a minute is arrival order.
 - Canvas only. The Flutter port is documented, not built.

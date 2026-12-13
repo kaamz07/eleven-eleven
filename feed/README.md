@@ -10,7 +10,7 @@ A small Cloudflare Worker that sits between the demo page and Twelve Data.
 
 | Route | What it returns |
 |---|---|
-| `GET /history?symbol=BTC/USD&count=1000&before=<ms>` | `{ symbol, candles }`: one-minute candles, oldest first, times in milliseconds (UTC). `before` asks for candles strictly older than that time. `count` is 1 to 5000. |
+| `GET /history?symbol=BTC/USD&count=1000&before=<ms>&interval=1min` | `{ symbol, interval, candles }`: candles of the asked length (`1min` by default, or `1h`, `1day`, straight from Twelve Data), oldest first, times in milliseconds (UTC). `before` asks for candles strictly older than that time. `count` is 1 to 5000. |
 | `GET /live` (WebSocket) | Send `{"action":"subscribe","symbol":"BTC/USD"}`. Receive `{"type":"tick","symbol","time","price"}` for every raw price, and `{"type":"status","upstream":"live"}` when the relay's own connection changes. |
 | `GET /symbols` | `{ symbols }`: each is `{ symbol, name, kind, always }`. `always` is true for markets that trade all week. |
 | `GET /news?symbol=BTC/USD` | `{ symbol, items, fetchedAt }`: up to 20 headlines from the last 48 hours, newest first. Each item is `{ id, time, title, source, url }`, `time` in milliseconds. Shared for 3 minutes. If the news source is down: the last good list with `stale: true`, or `{ items: [], error }`. |

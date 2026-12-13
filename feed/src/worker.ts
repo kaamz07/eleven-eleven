@@ -49,8 +49,12 @@ function json(body: unknown, status = 200, extra: Record<string, string> = {}): 
 }
 
 /** "2026-12-13 09:02:00" (UTC) -> ms */
+/** Candle lengths /history can serve, by Twelve Data's interval name. */
+const INTERVALS: Record<string, number> = { '1min': 60_000, '1h': 3_600_000, '1day': 86_400_000 };
+
 function parseUtc(s: string): number {
-  return Date.parse(s.replace(' ', 'T') + 'Z');
+  // Daily candles carry a date only.
+  return Date.parse(s.length <= 10 ? s + 'T00:00:00Z' : s.replace(' ', 'T') + 'Z');
 }
 function formatUtc(ms: number): string {
   return new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
@@ -63,17 +67,22 @@ async function history(url: URL, env: Env, ctx: { waitUntil(p: Promise<unknown>)
   const beforeRaw = url.searchParams.get('before');
   const before = beforeRaw ? Math.floor(Number(beforeRaw)) : NaN;
   if (beforeRaw && !(before > 0)) return json({ error: '"before" must be a time in milliseconds' }, 400);
+  // Candle length, in Twelve Data's own names. Hours and days come ready-made from the source, not built from minutes here.
+  const interval = url.searchParams.get('interval') ?? '1min';
+  const step = INTERVALS[interval];
+  if (!step) return json({ error: `Unknown interval. Use one of: ${Object.keys(INTERVALS).join(', ')}` }, 400);
 
   // Short shared cache: many browsers asking for the same thing cost one upstream call.
   const cache = (caches as unknown as { default: Cache }).default;
-  const cacheKey = new Request(`https://cache.local/history?s=${symbol}&c=${count}&b=${beforeRaw ? before : ''}`);
+  const cacheKey = new Request(`https://cache.local/history?s=${symbol}&i=${interval}&c=${count}&b=${beforeRaw ? before : ''}`);
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
   const q = new URLSearchParams({
-    symbol, interval: '1min', outputsize: String(count), timezone: 'UTC', apikey: env.TWELVE_DATA_API_KEY,
+    symbol, interval, outputsize: String(count), timezone: 'UTC', apikey: env.TWELVE_DATA_API_KEY,
   });
-  // end_date includes the candle starting at that minute, so ask up to the last minute that starts before `before`.
+  // end_date includes the candle starting at that moment, so ask up to the last candle that starts before `before`.
+  // A stock's hourly candles start on the half hour, so only step back a whole minute, never a whole candle.
   if (beforeRaw) q.set('end_date', formatUtc(Math.floor((before - 1) / 60_000) * 60_000));
   let data: { status?: string; code?: number; message?: string; values?: Record<string, string>[] };
   try {
@@ -83,8 +92,8 @@ async function history(url: URL, env: Env, ctx: { waitUntil(p: Promise<unknown>)
     return json({ error: 'The price source did not answer' }, 502);
   }
   if (data.status !== 'ok' || !Array.isArray(data.values)) {
-    // "No data" for a span is an empty answer, not a failure.
-    if (data.code === 400 && /no data/i.test(data.message ?? '')) return json({ symbol, candles: [] });
+    // "No data" for a span, or asking for older than the source has, is an empty answer, not a failure.
+    if ((data.code === 400 && /no data/i.test(data.message ?? '')) || (data.code === 404 && beforeRaw && /not found/i.test(data.message ?? ''))) return json({ symbol, interval, candles: [] });
     return json({ error: 'The price source refused the request', code: data.code ?? null }, 502);
   }
   const candles = [];
@@ -97,7 +106,7 @@ async function history(url: URL, env: Env, ctx: { waitUntil(p: Promise<unknown>)
     candles.push(c);
   }
   // Old spans never change, so keep them longer. The newest span includes the candle still forming.
-  const res = json({ symbol, candles }, 200, { 'Cache-Control': `public, max-age=${beforeRaw ? 300 : 3}` });
+  const res = json({ symbol, interval, candles }, 200, { 'Cache-Control': `public, max-age=${beforeRaw ? 300 : 3}` });
   ctx.waitUntil(cache.put(cacheKey, res.clone()));
   return res;
 }
@@ -226,7 +235,8 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const ask = async (path: string) => (await (path.startsWith('/news') ? news : history)(new URL(path, url), env, ctx)).json();
     const chart = (q: URL) => agent(q, {
-      candles: (symbol, count) => ask(`/history?symbol=${encodeURIComponent(symbol)}&count=${count}`) as Promise<{ candles?: never[]; error?: string }>,
+      always: (symbol) => CATALOGUE.find((m) => m.symbol === symbol)?.always ?? true,
+      candles: (symbol, count, interval = '1min') => ask(`/history?symbol=${encodeURIComponent(symbol)}&count=${count}&interval=${interval}`) as Promise<{ candles?: never[]; error?: string }>,
       headlines: async (symbol) => ((await ask(`/news?symbol=${encodeURIComponent(symbol)}`)) as { items?: never[] }).items ?? [],
     });
     if (url.pathname === '/mcp') {

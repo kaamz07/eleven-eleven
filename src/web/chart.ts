@@ -8,6 +8,7 @@ import * as E from '../core/engine.ts';
 import * as S from '../core/state.ts';
 import { type PriceRange, momentumStep, priceToY, timeToX, xToTime } from '../core/scale.ts';
 import { type Scene, inRect } from '../core/scene.ts';
+import { bucketStart } from '../core/timeframe.ts';
 import { createCanvasPainter } from '../render/canvas.ts';
 import { play } from '../render/play.ts';
 
@@ -268,9 +269,9 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
         const plot = S.plotRect(engine.state);
         if (p.x <= plot.w && p.y <= plot.h && engine.store.length) {
           const tf = E.tfMs(engine);
-          const t = Math.floor(xToTime(p.x, engine.state.view, plot.x, plot.w) / tf) * tf;
+          const t = bucketStart(xToTime(p.x, engine.state.view, plot.x, plot.w), tf);
           // Tap a candle to measure from it; tap the same one again to stop.
-          api.setAnchor(engine.state.anchor !== null && Math.floor(engine.state.anchor / tf) * tf === t ? null : t);
+          api.setAnchor(engine.state.anchor !== null && bucketStart(engine.state.anchor, tf) === t ? null : t);
         } engine.state = S.setCrosshair(engine.state, p.x, p.y); invalidate(); }
       return;
     }
@@ -306,7 +307,7 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
     const k = ev.key;
     const at = () => {
       const ch = engine.state.crosshair;
-      return ch ? Math.floor(xToTime(ch.x, engine.state.view, plot.x, plot.w) / tf) * tf : cols.time[cols.length - 1]! + tf;
+      return ch ? bucketStart(xToTime(ch.x, engine.state.view, plot.x, plot.w), tf) : cols.time[cols.length - 1]! + tf;
     };
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       const dir = k === 'ArrowLeft' ? -1 : 1;
@@ -330,7 +331,7 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
     } else if (k === 'Enter' || k === ' ') {
       if (!engine.state.crosshair) return;
       const t = at();
-      api.setAnchor(engine.state.anchor !== null && Math.floor(engine.state.anchor / tf) * tf === t ? null : t);
+      api.setAnchor(engine.state.anchor !== null && bucketStart(engine.state.anchor, tf) === t ? null : t);
     } else if (k === 'Escape') {
       api.setAnchor(null);
       engine.state = S.clearCrosshair(engine.state);
