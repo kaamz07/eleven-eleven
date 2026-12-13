@@ -137,7 +137,7 @@ The short version (full table with examples in [docs/UPDATE_RULES.md](docs/UPDAT
 ## Tests
 
 ```
-npm test          # 50 tests in plain Node, no browser
+npm test          # 51 tests in plain Node, no browser
 npm run typecheck
 npm run build     # prints the bundle size and fails over 30 KB gzipped
 ```
