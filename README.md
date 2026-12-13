@@ -1,6 +1,6 @@
 # Eleven Eleven
 
-A small real-time price chart, written from scratch. No framework, no chart library, zero runtime dependencies. 16.5 KB gzipped.
+A small real-time price chart, written from scratch. No framework, no chart library, zero runtime dependencies. 16.9 KB gzipped.
 
 **Live demo:** https://eleven-eleven-tau.vercel.app (real prices from Twelve Data: crypto, forex, gold, stocks and ETFs)
 **For AI agents:** https://eleven-eleven-feed.mohamedkamil2000.workers.dev/agent?symbol=BTC/USD (the chart as data)
@@ -177,8 +177,8 @@ npm run build     # prints the bundle size and fails over 30 KB gzipped
 
 | File | Raw | Gzipped |
 |---|---|---|
-| `dist/eleven-eleven.esm.js` | 42.4 KB | 16.2 KB |
-| `dist/eleven-eleven.js` (plain script) | 42.8 KB | 16.5 KB |
+| `dist/eleven-eleven.esm.js` | 43.7 KB | 16.7 KB |
+| `dist/eleven-eleven.js` (plain script) | 44.1 KB | 16.9 KB |
 
 Budget: 30 KB gzipped.
 
@@ -190,7 +190,7 @@ Budget: 30 KB gzipped.
 
 - One price series per chart. Four indicators; no drawing tools.
 - Volume bars are drawn only when the data has volume. Twelve Data sends it for stocks and ETFs, and none for crypto and forex pairs.
-- Time axis is continuous clock time. Markets that close overnight would show the closed hours as a gap.
+- The time axis is continuous, so a market that shuts overnight shows the closed hours as a marked "market closed" band.
 - Larger timeframes are built from the one-minute candles in memory (20,000 by default, about 14 days), so `1d` shows at most that much.
 - Twelve Data stamps live prices to the minute, so order within a minute is arrival order.
 - Canvas only. The Flutter port is documented, not built.

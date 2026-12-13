@@ -16,7 +16,7 @@ export function describe(cols: Columns, tfMs: number, view: ViewRange, tzOffsetM
     if (i > a && cols.time[i]! - cols.time[i - 1]! > tfMs) { gaps++; missing += cols.time[i]! - cols.time[i - 1]! - tfMs; }
   }
   const first = cols.open[a]!, last = cols.close[b - 1]!;
-  const d = Math.min(2, decimalsForPrice(last));
+  const d = Math.abs(last) >= 100 ? 2 : Math.max(4, decimalsForPrice(last));
   const day = tfMs < 86_400_000;
   const parts = [
     `Price chart, ${formatDuration(tfMs)} candles, ${formatDateTime(cols.time[a]!, tzOffsetMs, day)} to ${formatDateTime(cols.time[b - 1]!, tzOffsetMs, day)}.`,
