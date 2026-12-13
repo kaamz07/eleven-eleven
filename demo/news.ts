@@ -200,6 +200,10 @@ export function initNews(opts: NewsOptions): News {
         const id = m && typeof m === 'object' ? (m as { id?: string }).id : undefined;
         if (!id || !items.some((i) => i.id === id)) return;
         hitId = id;
+        // The chart already measures from a tapped dot, so its headline is the active one.
+        const since = chart.getSince();
+        activeId = since ? id : null;
+        anchorCandle = since ? since.time : -1;
         mark();
         reveal(id);
         clearTimeout(hitTimer);
