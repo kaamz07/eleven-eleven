@@ -66,6 +66,7 @@ export const DEFAULT_OPTIONS: ChartOptions = {
   highLow: true,
   topInset: 0,
   motion: true,
+  indicators: [],
   historyGapNote: 'missing in history',
 };
 
@@ -74,5 +75,6 @@ export function mergeOptions(base: ChartOptions, patch: unknown): ChartOptions {
   const p = (patch ?? {}) as Partial<ChartOptions>;
   const theme = p.theme === 'light' || p.theme === 'dark' ? p.theme : base.theme;
   const colors = p.theme && theme !== base.theme ? THEMES[theme] : base.colors;
-  return { ...base, ...p, theme, colors: { ...colors, ...(p.colors ?? {}) } };
+  const indicators = Array.isArray(p.indicators) ? p.indicators.filter((i) => i && ['sma', 'ema', 'bollinger', 'rsi'].includes(i.kind)) : base.indicators;
+  return { ...base, ...p, theme, indicators, colors: { ...colors, ...(p.colors ?? {}) } };
 }

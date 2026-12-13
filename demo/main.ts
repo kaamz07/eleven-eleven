@@ -7,6 +7,7 @@ import type {
 import { createFeed } from './feed.ts';
 import { DEFAULT_SYMBOL, RELAY_URL, SYMBOLS } from './config.ts';
 import { initNews } from './news.ts';
+import { initIndicators } from './indicators.ts';
 import type { News } from './news.ts';
 
 type Source = 'real' | 'test';
@@ -107,6 +108,8 @@ let syncing = false;
 let backOnline = false;    // just reconnected: fetch the missed minutes straight away
 const counts: Record<Source, Partial<Record<UpdateOutcome, number>>> = { real: {}, test: {} };
 
+const indicators = initIndicators($('ind'), $<HTMLButtonElement>('ind-toggle'), $('ind-menu'), () => { if (chart) styleChart(); });
+
 // ---------- chart ----------
 
 function mountChart(): void {
@@ -132,7 +135,7 @@ function styleChart(): void {
   // On a short chart there is no room below the price for the "Since here" numbers, so give the room back.
   const below = head.offsetTop + head.offsetHeight + 8;
   const topInset = chartEl.clientHeight - below >= SINCE_ROOM ? Math.round(below) : 0;
-  chart.setOptions({ theme, topInset });
+  chart.setOptions({ theme, topInset, indicators: indicators.current() });
 }
 
 function apply(event: UpdateEvent, source: Source, tally?: Partial<Record<UpdateOutcome, number>>): UpdateResult {

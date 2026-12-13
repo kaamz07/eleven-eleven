@@ -119,6 +119,14 @@ export interface ChartColors {
   marker: string;
 }
 
+/**
+ * A line worked out from the prices. `sma` and `ema` are moving averages, `bollinger` is a moving
+ * average with a band `width` standard deviations either side, `rsi` is drawn in its own strip.
+ */
+export type Indicator =
+  | { kind: 'sma' | 'ema' | 'rsi'; period: number; color?: string }
+  | { kind: 'bollinger'; period: number; width?: number; color?: string };
+
 /** A moment worth pointing at, shown as a dot on the time axis. The page supplies them. */
 export interface Marker {
   id: string | number;
@@ -146,6 +154,8 @@ export interface ChartOptions {
   topInset: number;
   /** Short easing on live prices, scale changes and switches. Off also when the device asks for less motion. Default true. */
   motion: boolean;
+  /** Indicators to draw. Default none. */
+  indicators: Indicator[];
   /** Why a hole in the history is there, shown on its band. A market that shuts overnight can say "market closed". Default "missing in history". */
   historyGapNote: string;
   fontFamily: string;
@@ -171,6 +181,8 @@ export interface CrosshairInfo {
   price: number | null;
   x: number;
   y: number;
+  /** Each indicator's value at this candle. */
+  indicators?: { label: string; value: number }[];
 }
 
 export interface ChartEvents {

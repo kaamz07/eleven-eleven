@@ -1,0 +1,24 @@
+/* The indicator menu that opens above its dock button. */
+.ind { position: relative; display: block; }
+.ind > button { position: relative; width: 40px; height: 38px; border-radius: 11px; display: grid; place-items: center; color: var(--muted); transition: color 160ms ease-out, background-color 160ms ease-out, transform 120ms ease-out; }
+@media (hover: hover) { .ind > button:hover { color: var(--text); background: var(--raise-2); } }
+.ind > button:active { transform: scale(0.92); }
+.ind > button.has::before { content: attr(data-count); position: absolute; top: 2px; right: 2px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 700; line-height: 14px; text-align: center; }
+.ind > [aria-expanded="true"].has::before { background: var(--on-accent); color: var(--accent); }
+.ind-menu { position: absolute; left: 50%; bottom: calc(100% + 12px); width: 252px; transform: translate(-50%, 6px); opacity: 0; visibility: hidden; padding: 6px; border-radius: 14px; background: var(--raise-2); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); display: grid; gap: 2px; transition: opacity 160ms ease-out, transform 160ms ease-out, visibility 0s linear 160ms; z-index: 5; }
+.ind > [aria-expanded="true"] + .ind-menu { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+.ind-menu button { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; padding: 8px 10px; border-radius: 9px; text-align: left; color: var(--text); transition: background-color 140ms ease-out; }
+@media (hover: hover) { .ind-menu button:hover { background: var(--raise); } }
+.ind-menu span { font-size: 13px; font-weight: 550; }
+.ind-menu small { grid-column: 1; font-size: 11px; color: var(--muted); }
+.ind-menu i { grid-column: 2; grid-row: 1 / span 2; position: relative; width: 30px; height: 18px; border-radius: 9px; background: var(--line); transition: background-color 180ms ease-out; }
+.ind-menu i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: transform 180ms ease-out, background-color 180ms ease-out; }
+.ind-menu [aria-checked="true"] i { background: var(--accent); }
+.ind-menu [aria-checked="true"] i::after { transform: translateX(12px); background: var(--on-accent); }
+@media (max-width: 720px) {
+  .ind { position: static; }
+  .ind > button { width: 44px; height: 40px; }
+  .ind-menu { left: 0; right: 0; width: auto; transform: translateY(6px); }
+  .ind > [aria-expanded="true"] + .ind-menu { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ind-menu, .ind-menu i, .ind-menu i::after { transition: none; } }

@@ -499,3 +499,51 @@ test('a top inset keeps candles below the page heading', () => {
   for (let i = a; i < b; i++) hi = Math.max(hi, e.store.high[i]!);
   assert.ok(priceToY(hi, sc.price!, 0, e.state.height - e.state.axisH) >= 120);
 });
+
+// ---------- indicators ----------
+
+test('a moving average is the mean of the last N closes, and blank before there are N', async () => {
+  const { compute } = await import('../src/core/indicators.ts');
+  const closes = [1, 2, 3, 4, 5, 6];
+  const s = compute({ kind: 'sma', period: 3 }, (i) => closes[i]!, 0, 6);
+  assert.ok(Number.isNaN(s.values[1]!));
+  assert.deepEqual(Array.from(s.values.slice(2)), [2, 3, 4, 5]);
+});
+
+test('an indicator worked out for the view only matches one worked out over everything', async () => {
+  const { compute } = await import('../src/core/indicators.ts');
+  const closes = Array.from({ length: 2000 }, (_, i) => 100 + Math.sin(i / 7) * 5 + Math.cos(i / 31) * 9);
+  const c = (i: number) => closes[i]!;
+  for (const ind of [{ kind: 'sma', period: 20 }, { kind: 'ema', period: 20 }, { kind: 'rsi', period: 14 }, { kind: 'bollinger', period: 20 }] as const) {
+    const all = compute(ind, c, 0, 2000), part = compute(ind, c, 1500, 1600);
+    for (let i = 1500; i < 1600; i++) assert.ok(Math.abs(all.values[i]! - part.values[i - 1500]!) < 1e-6, ind.kind);
+  }
+});
+
+test('Bollinger lines sit either side of the average; RSI stays between 0 and 100', async () => {
+  const { compute } = await import('../src/core/indicators.ts');
+  const closes = Array.from({ length: 300 }, (_, i) => 100 + Math.sin(i / 5) * 10);
+  const c = (i: number) => closes[i]!;
+  const bb = compute({ kind: 'bollinger', period: 20 }, c, 0, 300);
+  for (let i = 19; i < 300; i++) assert.ok(bb.upper![i]! >= bb.values[i]! && bb.lower![i]! <= bb.values[i]!);
+  const rsi = compute({ kind: 'rsi', period: 14 }, c, 0, 300);
+  for (let i = 14; i < 300; i++) assert.ok(rsi.values[i]! >= 0 && rsi.values[i]! <= 100);
+  const rising = compute({ kind: 'rsi', period: 14 }, (i) => i, 0, 50);
+  assert.equal(rising.values[49], 100);
+});
+
+test('indicators are drawn, never across missing time, and RSI takes its own strip', () => {
+  const e = engine(600);
+  const before = E.scene(e, measure, 0);
+  e.options = mergeOptions(e.options, { indicators: [{ kind: 'sma', period: 20 }, { kind: 'rsi', period: 14 }, { kind: 'nonsense', period: 3 }] });
+  assert.equal(e.options.indicators.length, 2);
+  const sc = E.scene(e, measure, 0);
+  const paths = (s: typeof sc) => s.cmds.filter((c) => c.k === 'path' && c.stroke).length;
+  assert.equal(paths(sc) - paths(before), 2);
+  assert.ok(sc.cmds.some((c) => c.k === 'text' && c.text === 'MA 20'));
+  assert.ok(sc.cmds.some((c) => c.k === 'text' && c.text === '70'));
+  // Take ten minutes out of the middle of the view: both lines break in two there.
+  const cut = history(600).filter((_, i) => i < 560 || i >= 570);
+  E.setHistory(e, cut);
+  assert.equal(paths(E.scene(e, measure, 0)) - paths(before), 4);
+});

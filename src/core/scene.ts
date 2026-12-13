@@ -8,6 +8,7 @@ import {
   formatTick, priceTicks, priceToY, timeStep, timeTicks, timeToX, xToTime, yToPrice,
 } from './scale.ts';
 import { type Rect, type ViewState, plotRect } from './state.ts';
+import { type Series, INDICATOR_COLORS, compute, indicatorLabel } from './indicators.ts';
 
 export type Cmd =
   | { k: 'rect'; x: number; y: number; w: number; h: number; fill: string }
@@ -78,7 +79,12 @@ export function buildScene(input: SceneInput): Scene {
   const { state: s, cols, tfMs, options: o, measure } = input;
   const c = o.colors, fs = o.fontSize;
   const cmds: Cmd[] = [];
-  const p = plotRect(s);
+  const full = plotRect(s);
+  // RSI gets its own strip under the prices, when there is room for one.
+  const rsiSpec = o.indicators.find((i) => i.kind === 'rsi');
+  const rsiH = rsiSpec && full.h > 240 ? Math.round(Math.min(120, Math.max(64, full.h * 0.2))) : 0;
+  const p = rsiH ? { ...full, h: full.h - rsiH } : full;
+  const fb = full.y + full.h;
   const scene: Scene = { cmds, drawn: 0, price: null, target: null, markerHits: [], hover: null, axisWant: s.axisW, liveButton: null, sinceClose: null };
   if (s.width <= 0 || s.height <= 0) return scene;
 
@@ -98,6 +104,22 @@ export function buildScene(input: SceneInput): Scene {
   scene.price = price;
   const fade = input.fade ?? 1;
   const X = (t: number) => timeToX(t, s.view, p.x, p.w);
+  const ia = Math.max(0, start - 1), ib = Math.min(n, end + 1);
+  const drawn: { ind: ChartOptions['indicators'][number]; s: Series; color: string; label: string }[] = [];
+  if (n) o.indicators.slice(0, 8).forEach((ind, k) => {
+    if (ind.kind === 'rsi' && (!rsiH || ind !== rsiSpec)) return;
+    drawn.push({ ind, s: compute(ind, closeAt, ia, ib), color: ind.color ?? INDICATOR_COLORS[k % INDICATOR_COLORS.length]!, label: indicatorLabel(ind) });
+  });
+  /** Split a line into unbroken stretches: a missing value or missing time ends one. */
+  const runs = (v: Float64Array, from: number, emit: (pts: number[], i0: number, i1: number) => void, y: (v: number) => number) => {
+    let pts: number[] = [], i0 = 0;
+    for (let j = 0; j <= v.length; j++) {
+      const i = from + j;
+      const ok = j < v.length && v[j] === v[j];
+      if (pts.length && (!ok || cols.time[i]! - cols.time[i - 1]! > tfMs)) { if (pts.length >= 4) emit(pts, i0, i); pts = []; }
+      if (ok) { if (!pts.length) i0 = i; pts.push(X(cols.time[i]! + tfMs / 2), y(v[j]!)); }
+    }
+  };
 
   if (!n || !price) {
     cmds.push({ k: 'text', text: n ? 'No data in this part of the chart' : 'Waiting for data', x: p.x + p.w / 2, y: p.y + p.h / 2, color: c.text, size: fs, align: 'center', baseline: 'middle' });
@@ -122,11 +144,11 @@ export function buildScene(input: SceneInput): Scene {
   for (const t of timeTicks(s.view.from, s.view.to, step, input.tzOffsetMs)) {
     const x = X(t);
     if (x < p.x + 20 || x > p.x + p.w - 20) continue;
-    cmds.push({ k: 'line', x1: x, y1: p.y, x2: x, y2: p.y + p.h, color: c.grid, width: 1 });
-    cmds.push({ k: 'text', text: formatTick(t, step, input.tzOffsetMs), x, y: p.y + p.h + s.axisH / 2, color: c.text, size: fs, align: 'center', baseline: 'middle' });
+    cmds.push({ k: 'line', x1: x, y1: p.y, x2: x, y2: fb, color: c.grid, width: 1 });
+    cmds.push({ k: 'text', text: formatTick(t, step, input.tzOffsetMs), x, y: fb + s.axisH / 2, color: c.text, size: fs, align: 'center', baseline: 'middle' });
   }
-  cmds.push({ k: 'line', x1: p.x, y1: p.y + p.h, x2: s.width, y2: p.y + p.h, color: c.axis, width: 1 });
-  cmds.push({ k: 'line', x1: p.x + p.w, y1: p.y, x2: p.x + p.w, y2: p.y + p.h, color: c.axis, width: 1 });
+  cmds.push({ k: 'line', x1: p.x, y1: fb, x2: s.width, y2: fb, color: c.axis, width: 1 });
+  cmds.push({ k: 'line', x1: p.x + p.w, y1: p.y, x2: p.x + p.w, y2: fb, color: c.axis, width: 1 });
 
   const bands: { x1: number; x2: number; text: string; shown: boolean }[] = [];
   cmds.push({ k: 'clip', x: p.x, y: p.y, w: p.w, h: p.h });
@@ -233,6 +255,23 @@ export function buildScene(input: SceneInput): Scene {
       flush();
       scene.drawn = b - a;
     }
+    // ---- indicators over the prices: never joined across missing time ----
+    for (const d of drawn) {
+      if (d.ind.kind === 'rsi') continue;
+      if (d.s.upper && d.s.lower) {
+        cmds.push({ k: 'alpha', a: 0.08 * fade });
+        runs(d.s.upper, d.s.from, (pts, i0, i1) => {
+          const back: number[] = [];
+          for (let i = i1 - 1; i >= i0; i--) back.push(X(cols.time[i]! + tfMs / 2), Y(d.s.lower![i - d.s.from]!));
+          cmds.push({ k: 'path', pts: pts.concat(back), fill: d.color });
+        }, Y);
+        cmds.push({ k: 'alpha', a: 0.55 * fade });
+        runs(d.s.upper, d.s.from, (pts) => cmds.push({ k: 'path', pts, stroke: d.color, width: 1 }), Y);
+        runs(d.s.lower, d.s.from, (pts) => cmds.push({ k: 'path', pts, stroke: d.color, width: 1 }), Y);
+        cmds.push({ k: 'alpha', a: fade });
+      }
+      runs(d.s.values, d.s.from, (pts) => cmds.push({ k: 'path', pts, stroke: d.color, width: 1.25 }), Y);
+    }
     if (fade < 1) cmds.push({ k: 'alpha', a: 1 });
 
     // ---- highest and lowest price in view ----
@@ -255,6 +294,22 @@ export function buildScene(input: SceneInput): Scene {
     }
   }
   cmds.push({ k: 'unclip' });
+
+  // ---- RSI strip: 0 to 100, with the 30 and 70 lines ----
+  const rsi = drawn.find((d) => d.ind.kind === 'rsi');
+  if (rsi && rsiH) {
+    const top = p.y + p.h, RY = (v: number) => top + 6 + (1 - v / 100) * (rsiH - 12);
+    cmds.push({ k: 'line', x1: p.x, y1: top, x2: s.width, y2: top, color: c.axis, width: 1 });
+    for (const v of [30, 70]) {
+      cmds.push({ k: 'line', x1: p.x, y1: RY(v), x2: p.x + p.w, y2: RY(v), color: c.grid, width: 1, dash: [3, 3] });
+      cmds.push({ k: 'text', text: String(v), x: p.x + p.w + 8, y: RY(v), color: c.text, size: fs - 1, align: 'left', baseline: 'middle' });
+    }
+    cmds.push({ k: 'clip', x: p.x, y: top, w: p.w, h: rsiH });
+    if (fade < 1) cmds.push({ k: 'alpha', a: fade });
+    runs(rsi.s.values, rsi.s.from, (pts) => cmds.push({ k: 'path', pts, stroke: rsi.color, width: 1.25 }), RY);
+    if (fade < 1) cmds.push({ k: 'alpha', a: 1 });
+    cmds.push({ k: 'unclip' });
+  }
 
   // ---- markers: a dot on the time axis for each moment the page pointed out ----
   if (n && input.markers) {
@@ -295,20 +350,23 @@ export function buildScene(input: SceneInput): Scene {
   // ---- crosshair, snapped to the nearest candle ----
   let shown = last;
   const ch = s.crosshair;
-  if (ch && price && n && ch.x >= p.x && ch.x <= p.x + p.w && ch.y >= p.y && ch.y <= p.y + p.h) {
+  if (ch && price && n && ch.x >= p.x && ch.x <= p.x + p.w && ch.y >= p.y && ch.y <= fb) {
+    const inPrice = ch.y <= p.y + p.h;
     const i = nearestIndex(cols, tfMs, xToTime(ch.x, s.view, p.x, p.w));
     shown = i;
     const cx = X(cols.time[i]! + tfMs / 2);
-    const pr = yToPrice(ch.y, price, p.y, p.h);
-    cmds.push({ k: 'line', x1: cx, y1: p.y, x2: cx, y2: p.y + p.h, color: c.crosshair, width: 1, dash: [4, 4] });
-    cmds.push({ k: 'line', x1: p.x, y1: ch.y, x2: p.x + p.w, y2: ch.y, color: c.crosshair, width: 1, dash: [4, 4] });
-    cmds.push({ k: 'rect', x: p.x + p.w + 1, y: ch.y - fs * 0.5 - 4, w: s.axisW - 1, h: fs + 8, fill: c.labelBg });
-    cmds.push({ k: 'text', text: formatPrice(pr, decimals), x: p.x + p.w + 8, y: ch.y, color: c.labelText, size: fs, align: 'left', baseline: 'middle' });
+    const pr = inPrice ? yToPrice(ch.y, price, p.y, p.h) : null;
+    cmds.push({ k: 'line', x1: cx, y1: p.y, x2: cx, y2: fb, color: c.crosshair, width: 1, dash: [4, 4] });
+    if (pr !== null) {
+      cmds.push({ k: 'line', x1: p.x, y1: ch.y, x2: p.x + p.w, y2: ch.y, color: c.crosshair, width: 1, dash: [4, 4] });
+      cmds.push({ k: 'rect', x: p.x + p.w + 1, y: ch.y - fs * 0.5 - 4, w: s.axisW - 1, h: fs + 8, fill: c.labelBg });
+      cmds.push({ k: 'text', text: formatPrice(pr, decimals), x: p.x + p.w + 8, y: ch.y, color: c.labelText, size: fs, align: 'left', baseline: 'middle' });
+    }
     const tl = formatDateTime(cols.time[i]!, input.tzOffsetMs, tfMs < 86_400_000);
     const tw = measure(tl, fs) + 14;
     const tx = Math.min(Math.max(cx - tw / 2, p.x), p.x + p.w - tw);
-    cmds.push({ k: 'rect', x: tx, y: p.y + p.h + 1, w: tw, h: s.axisH - 2, fill: c.labelBg });
-    cmds.push({ k: 'text', text: tl, x: tx + tw / 2, y: p.y + p.h + s.axisH / 2, color: c.labelText, size: fs, align: 'center', baseline: 'middle' });
+    cmds.push({ k: 'rect', x: tx, y: fb + 1, w: tw, h: s.axisH - 2, fill: c.labelBg });
+    cmds.push({ k: 'text', text: tl, x: tx + tw / 2, y: fb + s.axisH / 2, color: c.labelText, size: fs, align: 'center', baseline: 'middle' });
     // Pointing at a marker dot: say what it is.
     let near: (typeof scene.markerHits)[number] | null = null;
     for (const h of scene.markerHits) if (Math.abs(ch.x - h.x) <= 9 && ch.y >= h.y - 22 && (!near || Math.abs(ch.x - h.x) < Math.abs(ch.x - near.x))) near = h;
@@ -334,10 +392,11 @@ export function buildScene(input: SceneInput): Scene {
       cmds.push({ k: 'rect', x: bx, y: by + bh - 1, w: bw, h: 1, fill: c.gap });
       cmds.push({ k: 'text', text: band.text, x: bx + bw / 2, y: by + bh / 2, color: c.gap, size: fs, align: 'center', baseline: 'middle' });
     }
-    scene.hover = { candle: candleOf(cols, i), time: cols.time[i]!, price: pr, x: cx, y: ch.y };
+    scene.hover = { candle: candleOf(cols, i), time: cols.time[i]!, price: pr, x: cx, y: ch.y, indicators: drawn.map((d) => ({ label: d.label, value: d.s.values[i - d.s.from] ?? NaN })) };
   }
 
   // ---- readout: open, high, low, close of the hovered (or newest) candle ----
+  let readoutBottom = p.y + 10 + o.topInset + (fs + 6) * (p.w < 420 ? 2 : 1);
   if (n && shown >= 0) {
     const op = cols.open[shown]!, cl = closeAt(shown);
     const d = Math.max(decimals, Math.min(2, decimalsForPrice(cl)));
@@ -359,6 +418,21 @@ export function buildScene(input: SceneInput): Scene {
     }
     if (x + measure(change, fs) > p.x + p.w - 8) { x = p.x + 10; y += fs + 6; }
     cmds.push({ k: 'text', text: change, x, y, color: col, size: fs, align: 'left', baseline: 'top' });
+    // Each indicator's value at the same candle, in its own colour.
+    if (drawn.length) {
+      x = p.x + 10; y += fs + 6;
+      for (const dr of drawn) {
+        const v = dr.s.values[shown - dr.s.from];
+        if (v === undefined || v !== v) continue;
+        const val = dr.ind.kind === 'rsi' ? v.toFixed(1) : formatPrice(v, d);
+        const w = measure(dr.label, fs) + 5 + measure(val, fs);
+        if (x + w > p.x + p.w - 8 && x > p.x + 10) { x = p.x + 10; y += fs + 6; }
+        cmds.push({ k: 'text', text: dr.label, x, y, color: c.text, size: fs, align: 'left', baseline: 'top' });
+        cmds.push({ k: 'text', text: val, x: x + measure(dr.label, fs) + 5, y, color: dr.color, size: fs, align: 'left', baseline: 'top' });
+        x += w + gapPx;
+      }
+    }
+    readoutBottom = Math.max(readoutBottom, y + fs + 6);
   }
 
   // ---- since here: the numbers, kept on the chart ----
@@ -379,7 +453,7 @@ export function buildScene(input: SceneInput): Scene {
     for (const [k, v] of rows) w = Math.max(w, measure(k, fs) + 16 + measure(v, fs));
     w = Math.min(w + pad * 2 + 18, p.w - 16);
     const h = pad * 2 + lh + bigSize + 8 + rows.length * lh + (note ? lh : 0);
-    const bx = p.x + 8, by = p.y + 10 + o.topInset + (fs + 6) * (p.w < 420 ? 2 : 1) + 6;
+    const bx = p.x + 8, by = readoutBottom + 6;
     if (by + h < p.y + p.h) {
       const sa = input.sinceAlpha ?? 1;
       if (sa < 1) cmds.push({ k: 'alpha', a: sa });
