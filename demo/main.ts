@@ -273,6 +273,10 @@ async function syncFinished(): Promise<void> {
     let replaced = 0;
     if (candles.length) {
       replaced = apply({ type: 'reconcile', candles }, 'real').replaced ?? 0;
+      // Keep our own copy of history in step, so the header price and its change follow the newest finished candle.
+      const have = seed.length ? seed[seed.length - 1].time : 0;
+      const fresh = candles.filter((c) => c.time > have);
+      if (fresh.length) { seed = seed.concat(fresh); dirty = true; }
       // The minute of the newest live price keeps its live close in the chart, so do not tick it off
       // as settled until a newer price has arrived: the next check then replaces it with the server's.
       const settled = Math.min(candles[candles.length - 1].time, (lastTick ? lastTick.time : Infinity) - MINUTE);
