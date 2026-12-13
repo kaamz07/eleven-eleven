@@ -1,12 +1,12 @@
 // The browser part: owns the canvas, listens to pointer, wheel and touch, watches for
 // size changes, and redraws once per frame only when something changed.
 import type {
-  Candle, ChartEvents, ChartOptions, ChartStats, SinceInfo, Timeframe, UpdateEvent, UpdateResult, ViewRange,
+  Candle, ChartEvents, ChartOptions, ChartStats, Marker, SinceInfo, Timeframe, UpdateEvent, UpdateResult, ViewRange,
 } from '../core/types.ts';
 import { DEFAULT_OPTIONS, mergeOptions } from '../core/options.ts';
 import * as E from '../core/engine.ts';
 import * as S from '../core/state.ts';
-import { momentumStep, xToTime } from '../core/scale.ts';
+import { type PriceRange, momentumStep, priceToY, timeToX, xToTime } from '../core/scale.ts';
 import { type Scene, inRect } from '../core/scene.ts';
 import { createCanvasPainter } from '../render/canvas.ts';
 import { play } from '../render/play.ts';
@@ -33,6 +33,8 @@ export interface Chart {
   describe(): string;
   /** "Since here": measure from the candle at this time until now. Pass null to clear. A tap on a candle does the same. */
   setAnchor(time: number | null): void;
+  /** Dots on the time axis for moments worth pointing at (for example headlines). Replaces the previous set. */
+  setMarkers(markers: Marker[]): void;
   /** The current "since here" numbers, or null. */
   getSince(): SinceInfo | null;
   /** Listen for an event. Returns a function that stops listening. */
@@ -41,7 +43,7 @@ export interface Chart {
   destroy(): void;
 }
 
-const EASE_MS = 220;
+const EASE_MS = 220, FADE_MS = 200, PULSE_MS = 700, SLIDE_MS = 260, PANEL_MS = 160;
 const TAP_PX = 6;
 
 export function createChart(container: HTMLElement, options?: DeepPartial<ChartOptions>): Chart {
@@ -49,7 +51,10 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
   const engine = E.createEngine(mergeOptions(DEFAULT_OPTIONS, options));
   const canvas = container.ownerDocument.createElement('canvas');
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;outline:none';
-  canvas.setAttribute('role', 'img');
+  // Focusable, so the keyboard can drive it: arrows, + and -, Enter, Escape, L.
+  canvas.tabIndex = 0;
+  canvas.setAttribute('role', 'application');
+  canvas.setAttribute('aria-roledescription', 'price chart');
   canvas.setAttribute('aria-label', 'Price chart');
   container.appendChild(canvas);
   const painter = createCanvasPainter(canvas, engine.options.fontFamily);
@@ -68,6 +73,11 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
   let easeFrom = NaN, easeTo = NaN, easeStart = 0, easeTime = -1;
   // Glide after a flick, in pixels per ms.
   let velocity = 0, glideAt = 0;
+  // The price scale glides to a new fit; the series fades in after a switch; a ring spreads from
+  // each new price; a new candle slides in; the "since here" panel fades in. All short, all skippable.
+  let shownPrice: PriceRange | null = null, lastFrameAt = 0;
+  let fadeStart = -1, pulseStart = -1, slideStart = -1, slideMs = 0, panelStart = -1, hadAnchor = false;
+  const still = () => !engine.options.motion || !!win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   let labelAt = 0, lastLabel = '';
   let lastView = '', lastHover = '', lastSince = '';
 
@@ -99,12 +109,40 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
     }
 
     const s = engine.state;
+    const dt = Math.min(64, Math.max(0, now - lastFrameAt));
+    lastFrameAt = now;
+    const calm = still();
+    const m: E.Motion = { liveClose };
+    const phase = (start: number, ms: number) => (start < 0 || calm ? 1 : Math.min(1, Math.max(0, (now - start) / ms)));
+    const out = (k: number) => 1 - (1 - k) * (1 - k);
+    const fade = phase(fadeStart, FADE_MS);
+    if (fade < 1) { m.fade = out(fade); more = true; } else fadeStart = -1;
+    const pulse = phase(pulseStart, PULSE_MS);
+    if (pulse < 1) { m.pulse = out(pulse); more = true; } else pulseStart = -1;
+    const slide = phase(slideStart, SLIDE_MS);
+    if (slide < 1) { m.shift = -slideMs * (1 - out(slide)); more = true; } else slideStart = -1;
+    const anchored = s.anchor !== null;
+    if (anchored && !hadAnchor) panelStart = now;
+    hadAnchor = anchored;
+    const panel = phase(panelStart, PANEL_MS);
+    if (panel < 1) { m.sinceAlpha = out(panel); more = true; } else panelStart = -1;
+    if (!calm) m.price = shownPrice;
+
     if (s.width > 0 && s.height > 0) {
-      scene = E.scene(engine, painter.measureText, tz(), liveClose);
+      scene = E.scene(engine, painter.measureText, tz(), m);
       // Price labels got wider or narrower: adjust the axis once and rebuild, so nothing is cut off.
       if (Math.abs(scene.axisWant - s.axisW) > 6) {
         engine.state = S.setAxisWidth(s, scene.axisWant, E.extent(engine));
-        scene = E.scene(engine, painter.measureText, tz(), liveClose);
+        scene = E.scene(engine, painter.measureText, tz(), m);
+      }
+      // Move the shown price range part of the way to the fitted one; arrive when close enough.
+      const t = scene.target;
+      if (!t || !shownPrice || calm) shownPrice = t;
+      else {
+        const k = 1 - Math.exp(-dt / 70), span = t.max - t.min;
+        const min = shownPrice.min + (t.min - shownPrice.min) * k, max = shownPrice.max + (t.max - shownPrice.max) * k;
+        if (Math.abs(t.min - min) + Math.abs(t.max - max) < span * 0.002) shownPrice = t;
+        else { shownPrice = { min, max }; more = true; }
       }
       painter.begin(s.width, s.height, engine.options.colors.background);
       play(scene.cmds, painter);
@@ -216,7 +254,13 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
     if (pointers.size) { velocity = 0; pinchDist = 0; return; }
     if (!moved && ev.type === 'pointerup') {
       velocity = 0;
-      if (inRect(scene?.sinceClose ?? null, p.x, p.y)) api.setAnchor(null);
+      const hit = scene?.markerHits.find((h) => Math.hypot(p.x - h.x, p.y - h.y) <= 14);
+      if (hit) {
+        // A tapped marker measures from its moment, and tells the page which one it was.
+        api.setAnchor(hit.marker.time);
+        emit('marker', hit.marker);
+        engine.state = S.setCrosshair(engine.state, hit.x, hit.y - 4); invalidate();
+      } else if (inRect(scene?.sinceClose ?? null, p.x, p.y)) api.setAnchor(null);
       else if (inRect(scene?.liveButton ?? null, p.x, p.y)) api.goLive();
       else {
         const plot = S.plotRect(engine.state);
@@ -254,11 +298,60 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
 
   function onDouble() { api.goLive(); }
 
+  function onKey(ev: KeyboardEvent) {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || !engine.store.length || !scene?.price) return;
+    const cols = E.columns(engine), tf = E.tfMs(engine), ext = E.extent(engine), plot = S.plotRect(engine.state);
+    const k = ev.key;
+    const at = () => {
+      const ch = engine.state.crosshair;
+      return ch ? Math.floor(xToTime(ch.x, engine.state.view, plot.x, plot.w) / tf) * tf : cols.time[cols.length - 1]! + tf;
+    };
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      const dir = k === 'ArrowLeft' ? -1 : 1;
+      if (ev.shiftKey) engine.state = S.panBy(engine.state, -dir * plot.w * 0.2, ext);
+      else {
+        // Step the crosshair one candle; nudge the view when it would leave the screen.
+        const t = Math.min(Math.max(at() + dir * tf, cols.time[0]!), cols.time[cols.length - 1]!) + tf / 2;
+        let x = timeToX(t, engine.state.view, plot.x, plot.w);
+        if (x < plot.x + 8 || x > plot.x + plot.w - 8) {
+          engine.state = S.panBy(engine.state, x < plot.x + 8 ? plot.x + 40 - x : plot.x + plot.w - 40 - x, ext);
+          x = timeToX(t, engine.state.view, plot.x, plot.w);
+        }
+        let i = 0;
+        for (let lo = 0, hi = cols.length - 1; lo <= hi;) { const mid = (lo + hi) >> 1; if (cols.time[mid]! <= t) { i = mid; lo = mid + 1; } else hi = mid - 1; }
+        const y = Math.min(Math.max(priceToY(cols.close[i]!, scene.price, plot.y, plot.h), plot.y + 1), plot.y + plot.h - 1);
+        engine.state = S.setCrosshair(engine.state, Math.min(Math.max(x, plot.x), plot.x + plot.w), y);
+      }
+    } else if (k === '+' || k === '=' || k === '-' || k === '_' || k === 'ArrowUp' || k === 'ArrowDown') {
+      const zoomIn = k === '+' || k === '=' || k === 'ArrowUp';
+      engine.state = S.zoomAt(engine.state, engine.state.crosshair?.x ?? plot.x + plot.w, zoomIn ? 0.8 : 1.25, ext);
+    } else if (k === 'Enter' || k === ' ') {
+      if (!engine.state.crosshair) return;
+      const t = at();
+      api.setAnchor(engine.state.anchor !== null && Math.floor(engine.state.anchor / tf) * tf === t ? null : t);
+    } else if (k === 'Escape') {
+      api.setAnchor(null);
+      engine.state = S.clearCrosshair(engine.state);
+    } else if (k === 'l' || k === 'L' || k === 'End') api.goLive();
+    else return;
+    ev.preventDefault();
+    velocity = 0;
+    invalidate();
+  }
+  // A visible ring only when focus came from the keyboard.
+  function onFocus() {
+    let keys = false;
+    try { keys = canvas.matches(':focus-visible'); } catch { /* older browser */ }
+    canvas.style.outline = keys ? '2px solid ' + engine.options.colors.accent : 'none';
+    canvas.style.outlineOffset = '-2px';
+  }
+  function onBlur() { canvas.style.outline = 'none'; }
+
   const listeners: [string, EventListener, AddEventListenerOptions?][] = [
     ['pointerdown', onDown as EventListener], ['pointermove', onMove as EventListener],
     ['pointerup', onUp as EventListener], ['pointercancel', onUp as EventListener],
     ['pointerleave', onLeave as EventListener], ['wheel', onWheel as EventListener, { passive: false }],
-    ['dblclick', onDouble],
+    ['dblclick', onDouble], ['keydown', onKey as EventListener], ['focus', onFocus], ['blur', onBlur],
   ];
   for (const [n, h, o] of listeners) canvas.addEventListener(n, h, o);
 
@@ -266,7 +359,8 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
     setHistory(candles) {
       if (destroyed) return;
       E.setHistory(engine, candles);
-      easeTime = -1; velocity = 0;
+      easeTime = -1; velocity = 0; shownPrice = null; slideStart = -1;
+      fadeStart = win.performance.now();
       invalidate();
     },
     prependHistory(candles) {
@@ -281,9 +375,16 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
       const lastTime = n ? st.time[n - 1]! : -1;
       const shown = n ? (easeTime === lastTime ? easeTo : st.close[n - 1]!) : NaN;
       const version = st.version, status = engine.state.status;
+      const before = E.extent(engine);
       const r = E.update(engine, event, Date.now());
       if (st.version !== version) {
         const m = st.length;
+        const after = E.extent(engine), tf = E.tfMs(engine);
+        if (r.outcome === 'applied' || r.outcome === 'gap-opened') pulseStart = win.performance.now();
+        // A new candle while following live: the view steps one candle. Slide there instead of jumping.
+        if (before && after && engine.state.follow && after.last - before.last === tf && r.outcome !== 'reconciled') {
+          slideStart = win.performance.now(); slideMs = tf;
+        }
         // Same newest candle, new close: glide to it. Anything else: show it straight away.
         if (m && st.time[m - 1] === lastTime && st.close[m - 1] !== shown && r.outcome !== 'reconciled' && engine.state.width > 0) {
           const now = win.performance.now();
@@ -299,8 +400,9 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
     },
     setTimeframe(tf) {
       if (destroyed) return;
+      if (tf !== engine.state.timeframe) fadeStart = win.performance.now();
       E.setTimeframe(engine, tf);
-      easeTime = -1; velocity = 0;
+      easeTime = -1; velocity = 0; slideStart = -1;
       invalidate();
     },
     setOptions(partial) {
@@ -310,7 +412,8 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
       // These two are fixed when the chart is created: changing them would mean new storage.
       next.maxCandles = prev.maxCandles; next.baseIntervalMs = prev.baseIntervalMs;
       engine.options = { ...next, timeframe: prev.timeframe };
-      if (next.type !== engine.state.type) engine.state = { ...engine.state, type: next.type };
+      if (next.type !== engine.state.type) { engine.state = { ...engine.state, type: next.type }; fadeStart = win.performance.now(); }
+      if (next.timeframe !== prev.timeframe) fadeStart = win.performance.now();
       if (next.fontFamily !== prev.fontFamily) painter.setFont(next.fontFamily);
       if (next.timeframe !== prev.timeframe) E.setTimeframe(engine, next.timeframe);
       invalidate();
@@ -332,6 +435,11 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
     setAnchor(time) {
       if (destroyed) return;
       E.setAnchor(engine, time);
+      invalidate();
+    },
+    setMarkers(markers) {
+      if (destroyed) return;
+      E.setMarkers(engine, Array.isArray(markers) ? markers : []);
       invalidate();
     },
     getSince: () => E.sinceInfo(engine),
