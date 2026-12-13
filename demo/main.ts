@@ -7,7 +7,6 @@ import type {
 import { createFeed } from './feed.ts';
 import { DEFAULT_SYMBOL, RELAY_URL, SYMBOLS } from './config.ts';
 
-interface Stats { fps: number; drawMs: number; candlesStored: number; candlesDrawn: number }
 type Source = 'real' | 'test';
 
 const MINUTE = 60_000;
@@ -428,12 +427,17 @@ function renderCounts(): void {
 let noticeShown = false;
 
 const readout = { fps: $('r-fps'), draw: $('r-draw'), stored: $('r-stored'), drawn: $('r-drawn') };
+let lastFrames = 0, lastReadAt = performance.now();
 function renderReadout(): void {
-  const s = (chart as Chart & { getStats?: () => Stats }).getStats?.();
-  readout.fps.textContent = s ? String(Math.round(s.fps)) : '–';
-  readout.draw.textContent = s ? `${s.drawMs.toFixed(1)} ms` : '–';
-  readout.stored.textContent = s ? nf.format(s.candlesStored) : '–';
-  readout.drawn.textContent = s ? nf.format(s.candlesDrawn) : '–';
+  const s = chart.getStats();
+  const now = performance.now();
+  // Frames drawn per second. Zero while nothing changes, because the chart then does no work.
+  const fps = ((s.frames - lastFrames) * 1000) / Math.max(1, now - lastReadAt);
+  lastFrames = s.frames; lastReadAt = now;
+  readout.fps.textContent = String(Math.max(0, Math.round(fps)));
+  readout.draw.textContent = `${s.drawMs.toFixed(1)} ms`;
+  readout.stored.textContent = nf.format(s.stored);
+  readout.drawn.textContent = nf.format(s.drawn);
 }
 
 setInterval(() => {
