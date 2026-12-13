@@ -1,2 +1,3 @@
-# eleven-eleven
-A lean, framework-free real-time charting library (TypeScript, canvas, zero runtime dependencies)
+# Eleven Eleven
+
+A lean, framework-free real-time charting library. Zero runtime dependencies. Work in progress: see `CONTRACT.md`.

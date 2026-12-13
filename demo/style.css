@@ -1,0 +1,5 @@
+:root { color-scheme: dark; --bg: #0b0d10; --panel: #12151a; --line: #1e232b; --text: #d6dae0; --muted: #7d8794; --accent: #f5b83d; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+#app { height: 100dvh; display: flex; flex-direction: column; }
+#chart { flex: 1; min-height: 0; }

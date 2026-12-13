@@ -1,0 +1,139 @@
+// Shared shapes. Pure data: nothing here knows about a browser.
+
+/** One candle. `time` is the candle's START, in milliseconds since 1970 (UTC). */
+export interface Candle {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume?: number;
+}
+
+export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
+
+export const TIMEFRAME_MS: Record<Timeframe, number> = {
+  '1m': 60_000,
+  '5m': 300_000,
+  '15m': 900_000,
+  '1h': 3_600_000,
+  '4h': 14_400_000,
+  '1d': 86_400_000,
+};
+
+export type ChartType = 'candles' | 'line' | 'area';
+
+/** One raw price from a live stream. */
+export interface TickEvent {
+  type: 'tick';
+  /** When the price happened, in ms. */
+  time: number;
+  price: number;
+  volume?: number;
+}
+
+/** One finished or in-progress base-interval candle from a live stream. */
+export interface CandleEvent {
+  type: 'candle';
+  candle: Candle;
+}
+
+/** Fresh server history for a span, sent after a reconnect. The server's record wins. */
+export interface ReconcileEvent {
+  type: 'reconcile';
+  candles: Candle[];
+}
+
+export type FeedStatus = 'connecting' | 'live' | 'delayed' | 'reconnecting' | 'offline';
+
+/** The page tells the chart what the feed is doing, so the chart can show it. */
+export interface StatusEvent {
+  type: 'status';
+  status: FeedStatus;
+}
+
+export type UpdateEvent = TickEvent | CandleEvent | ReconcileEvent | StatusEvent;
+
+export type UpdateOutcome =
+  | 'applied' // a new newest price or candle was taken in
+  | 'merged' // a late price only widened an older candle's high or low
+  | 'ignored-duplicate' // seen before, nothing changed
+  | 'dropped-too-old' // older than the kept window
+  | 'gap-opened' // applied, and it revealed missing candles before it
+  | 'reconciled' // server history replaced locally built candles
+  | 'status' // a feed status change, no data touched
+  | 'ignored-invalid'; // not a usable number
+
+export interface Gap {
+  /** Start time of the first missing candle (ms). */
+  from: number;
+  /** Start time of the candle after the last missing one (ms). */
+  to: number;
+  /** How many base candles are missing. */
+  missing: number;
+  reason: 'feed-gap' | 'history-gap' | 'disconnect';
+}
+
+export interface UpdateResult {
+  outcome: UpdateOutcome;
+  /** Start time of the candle that was touched, if any. */
+  candleTime?: number;
+  gap?: Gap;
+  /** For 'reconciled': how many candles were replaced or added. */
+  replaced?: number;
+}
+
+export interface ChartColors {
+  background: string;
+  grid: string;
+  text: string;
+  axis: string;
+  up: string;
+  down: string;
+  line: string;
+  areaFill: string;
+  crosshair: string;
+  lastPrice: string;
+  gap: string;
+  accent: string;
+}
+
+export interface ChartOptions {
+  type: ChartType;
+  timeframe: Timeframe;
+  /** Length of one stored candle in ms. Default 60000 (one minute). */
+  baseIntervalMs: number;
+  /** Hard cap on stored base candles. Oldest are dropped first. Default 20000. */
+  maxCandles: number;
+  colors: ChartColors;
+  fontFamily: string;
+  fontSize: number;
+  /** Decimal places for prices. Default: worked out from the data. */
+  priceDecimals?: number;
+  /** Show times in UTC (true) or the viewer's local time (false, default). */
+  utc: boolean;
+}
+
+/** What is on screen: a span of time. Prices auto-fit to the candles in that span. */
+export interface ViewRange {
+  /** Left edge, ms. */
+  from: number;
+  /** Right edge, ms. */
+  to: number;
+}
+
+export interface CrosshairInfo {
+  /** Null when the pointer is not over the chart. */
+  candle: Candle | null;
+  time: number | null;
+  price: number | null;
+  x: number;
+  y: number;
+}
+
+export interface ChartEvents {
+  crosshair: CrosshairInfo;
+  view: ViewRange & { timeframe: Timeframe; atLiveEdge: boolean };
+  gap: Gap;
+  status: { status: FeedStatus };
+}
