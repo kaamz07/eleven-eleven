@@ -60,11 +60,11 @@ svg text { font-family: Inter, Arial, sans-serif; }
     <div class="stats">
       <div><div class="big">17.0 KB</div><p>gzipped. The budget was 30.</p></div>
       <div><div class="big">0</div><p>dependencies. No framework, no chart library.</p></div>
-      <div><div class="big">59</div><p>tests, in plain Node. No browser needed.</p></div>
+      <div><div class="big">61</div><p>tests, in plain Node. No browser needed.</p></div>
       <div><div class="big">200×</div><p>create and destroy, zero leftovers.</p></div>
     </div>
     <div style="display:flex;gap:48px;align-items:center">
-      <ul style="flex:1;font-size:18px"><li>Candles, line, area. Six timeframes. Pan, zoom, pinch, crosshair, keyboard.</li><li>History plus live prices, with a stated answer for every event.</li><li>Four indicators, worked out on the fly.</li><li>16 markets: crypto, currencies, gold, stocks, funds.</li><li>Readable by AI agents: one web address, or MCP.</li></ul>
+      <ul style="flex:1;font-size:18px"><li>Candles, line, area. Seven timeframes, 1m to 1w, with years of daily history. Pan, zoom, pinch, crosshair, keyboard.</li><li>History plus live prices, with a stated answer for every event.</li><li>Four indicators, worked out on the fly.</li><li>16 markets: crypto, currencies, gold, stocks, funds.</li><li>Readable by AI agents: one web address, or MCP.</li></ul>
       <div style="flex:1.05"><img class="shot" src="demo.png" alt="The live demo with indicators on"></div>
     </div>
   </div><span class="n">3</span></section>
@@ -180,7 +180,7 @@ x = plotX + (time - view.from)
 
 y = plotY + (range.max - price)
           / (range.max - range.min) * plotH</pre>
-    <ul style="margin-top:18px"><li><b>The view is two numbers:</b> <code>from</code> and <code>to</code>. Pan shifts both; zoom keeps the time under the pointer fixed.</li><li><b>Timeframes:</b> only minutes are stored. One function rolls them up to 5m, 15m, 1h, 4h, 1d.</li></ul>
+    <ul style="margin-top:18px"><li><b>The view is two numbers:</b> <code>from</code> and <code>to</code>. Pan shifts both; zoom keeps the time under the pointer fixed.</li><li><b>Timeframes:</b> one candle length is stored. One function rolls it up, to 1w. Long timeframes load Twelve Data's own hourly and daily candles, so 1d reaches back years.</li></ul>
   </div><div class="col"><ul><li><b>Price scale</b> fits the high and low in view, with "nice" axis steps (1, 2, 2.5, 5).</li><li><b>Sharp lines:</b> canvas sized in device pixels, rectangles snapped to whole pixels.</li><li><b>Motion</b> (scale glide, new candle sliding in) is a few numbers eased by the web layer and passed in. The core stays a pure function. Off when the device asks for less motion.</li><li><b>Zoom limits:</b> a candle is never under 2 px or over 60 px wide.</li><li><b>Follows live</b> while the newest candle is in view; pan away and it stops.</li></ul></div></div><span class="n">11</span></section>
 
 <section class="s"><div class="k">Beyond TradingView, part two</div><h1>Since here</h1><p class="lead">Tap one candle or one news dot. See what happened from that moment until now, updating with every live price.</p>

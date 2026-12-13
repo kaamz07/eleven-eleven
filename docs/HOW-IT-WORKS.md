@@ -206,7 +206,17 @@ sequenceDiagram
 
 ## 8. Timeframes
 
-The chart stores candles of one length (`baseIntervalMs`, one minute by default). Longer timeframes (`5m` up to `1w`) are built by **one function** (`aggregate` in `src/core/timeframe.ts`): first open, highest high, lowest low, last close, summed volume. The result is cached until the data changes.
+The chart stores candles of one length (`baseIntervalMs`, one minute by default). Longer timeframes (`5m` up to `1w`) are built by **one function** (`aggregate` in `src/core/timeframe.ts`): first open, highest high, lowest low, last close, summed volume. The result is cached until the data changes. Weekly candles start on Monday (UTC).
+
+The demo picks the stored length by timeframe, so long timeframes are not starved of history:
+
+| Timeframe | Loaded from Twelve Data | Reach |
+|---|---|---|
+| `1m`, `5m`, `15m` | one-minute candles | about 14 days |
+| `1h`, `4h` | hourly candles | months |
+| `1d`, `1w` | daily candles | years, back to the source's first day |
+
+Live prices land in the newest stored candle whatever its length, by the same update rules. When an hourly or daily candle finishes, it is replaced by the server's own record of it. On daily candles a weekend is not missing data, so a market that shuts leaves it blank instead of banding it (`quietGapMs`).
 
 Switching timeframe keeps the same moment on screen: the live edge if you were following it, otherwise the middle of the view.
 
@@ -402,7 +412,7 @@ The whole public interface is in the [README](../README.md#public-interface). Wo
 |---|---|
 | Library size | 17.0 KB gzipped (budget 30 KB) |
 | Runtime dependencies | 0 |
-| Tests | 59, in plain Node |
+| Tests | 61, in plain Node |
 | Candles in memory | 20,000 by default, fixed |
 | History reach in the demo | minutes: about 14 days · hourly: months · daily: years, back to the source's first day |
 | Draw cost | Follows candles on screen, not candles stored |

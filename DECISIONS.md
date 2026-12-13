@@ -104,3 +104,9 @@ A running log, in the order things happened. Each entry: the decision, the optio
   - **MCP:** the relay also answers at `/mcp` as an MCP server (three read-only tools). Written by hand, about 110 lines, because the official kit would have been the project's first dependency for a handful of JSON messages.
 - Rejected: keeping indicator values in the store (a second thing to keep in sync on every late price); a separate agent implementation on the server (two answers that can drift); squeezing closed hours out of the time axis (a bigger change than the day allowed, and the gap is honest).
 - Gave up: about 1.8 KB more of the size budget (15.1 to 17.0 KB gzipped, limit 30).
+
+## J. Long timeframes had almost no history
+- First attempt: only one-minute candles were loaded (20,000 at most, about 14 days), and every longer timeframe was built from them. `1d` showed about 14 candles.
+- Change: the relay's `/history` takes `interval` (`1min`, `1h`, `1day`) and passes Twelve Data's own candles through. The demo loads minutes for `1m` to `15m`, hourly for `1h` and `4h`, daily for `1d` and a new `1w`. The chart core already took its stored candle length as an option, so only weekly buckets (Monday start) and one option (`quietGapMs`, so a stock's weekend on daily candles is not banded as missing) were added to the library. `/agent` and MCP use the same intervals.
+- Rejected: building days from more minutes (hundreds of requests for one year); a time axis that skips closed hours (a large change to the scale late in the day).
+- Gave up: crossing between minute, hourly and daily data reloads the chart, so a "Since here" pick does not carry across; the stress buttons run on minute data only; a stock's hourly candles (which start on the half hour) are drawn on the hour.

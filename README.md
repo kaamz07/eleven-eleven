@@ -9,7 +9,7 @@ A small real-time price chart, written from scratch. No framework, no chart libr
 
 ## What it does
 
-- Candles, line and area. Six timeframes built from one-minute data.
+- Candles, line and area. Seven timeframes, `1m` to `1w`. Short ones are built from one-minute data; long ones from Twelve Data's own hourly and daily candles, so `1d` and `1w` reach back years.
 - Drag to pan, wheel or pinch to zoom, flick to glide, crosshair that snaps to the nearest candle, "Back to live".
 - Keyboard: arrows step the crosshair, Shift+arrows pan, `+` and `-` zoom, Enter measures from a candle, Esc clears, L goes live.
 - Dark and light colour sets. High and low of the view are tagged. Volume bars when the data has volume.
