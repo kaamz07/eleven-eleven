@@ -45,8 +45,8 @@ async function history(url: URL, env: Env, ctx: { waitUntil(p: Promise<unknown>)
   const q = new URLSearchParams({
     symbol, interval: '1min', outputsize: String(count), timezone: 'UTC', apikey: env.TWELVE_DATA_API_KEY,
   });
-  // end_date includes the candle at that minute, so step back one minute to get strictly older candles.
-  if (beforeRaw) q.set('end_date', formatUtc(before - 60_000));
+  // end_date includes the candle starting at that minute, so ask up to the last minute that starts before `before`.
+  if (beforeRaw) q.set('end_date', formatUtc(Math.floor((before - 1) / 60_000) * 60_000));
   let data: { status?: string; code?: number; message?: string; values?: Record<string, string>[] };
   try {
     const r = await fetch(`https://api.twelvedata.com/time_series?${q}`);
