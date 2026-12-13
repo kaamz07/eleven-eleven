@@ -6,6 +6,8 @@ import type {
 } from '../src/index.ts';
 import { createFeed } from './feed.ts';
 import { DEFAULT_SYMBOL, RELAY_URL, SYMBOLS } from './config.ts';
+import { initNews } from './news.ts';
+import type { News } from './news.ts';
 
 type Source = 'real' | 'test';
 
@@ -52,6 +54,7 @@ const priceDigits = $('price-digits');
 const changeEl = $('change');
 const readoutEl = $('readout');
 const sinceToggle = $<HTMLButtonElement>('since-toggle');
+const newsToggle = $<HTMLButtonElement>('news-toggle');
 const themeToggle = $<HTMLButtonElement>('theme-toggle');
 const keysToggle = $<HTMLButtonElement>('keys-toggle');
 const notice = $('notice');
@@ -76,6 +79,8 @@ let chartType: ChartType = 'candles';
 let chart: Chart;
 let offView: () => void = () => {};
 let offSince: () => void = () => {};
+let news: News | undefined;
+let newsOpen = !matchMedia('(max-width: 720px)').matches;
 let unsubscribe: () => void = () => {};
 
 let loadId = 0;            // goes up on every (re)load so late answers from an older load are thrown away
@@ -115,6 +120,9 @@ function mountChart(): void {
   });
   styleChart();
   chart.update({ type: 'status', status: feedStatus });
+  news?.destroy();
+  news = initNews({ chart, getSymbol: () => symbol, strip: $('news-strip'), relayUrl: RELAY_URL });
+  showNews(newsOpen);
 }
 
 /** Page settings the chart follows: the theme, and room at the top for the price shown over it. */
@@ -307,6 +315,7 @@ pills($('symbols'), SYMBOLS.map((s) => ({ id: s as string, label: s })), () => s
   if (s === symbol) return;
   symbol = s;
   chart.setHistory([]);
+  news?.refresh();
   void loadReal();
 });
 pills($('timeframes'), TIMEFRAMES.map((t) => ({ id: t, label: t })), () => timeframe, (t) => {
@@ -337,6 +346,16 @@ function showPanel(open: boolean): void {
 }
 panelToggle.addEventListener('click', () => showPanel(panelToggle.getAttribute('aria-expanded') !== 'true'));
 $('panel-close').addEventListener('click', () => showPanel(false));
+
+// News: one line of headlines above the dock. Open to start with on a wide screen, closed on a phone.
+function showNews(open: boolean): void {
+  newsOpen = open;
+  news?.setOpen(open);
+  app.classList.toggle('news-open', open);
+  newsToggle.setAttribute('aria-pressed', String(open));
+  if (open) news?.refresh();
+}
+newsToggle.addEventListener('click', () => showNews(!newsOpen));
 
 // Since here: the button shows the hint; once a candle is picked, the same button clears the measure.
 sinceToggle.addEventListener('click', () => {

@@ -7,6 +7,7 @@
 <title>Eleven Eleven: a lean real-time chart</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./news.css">
 <script>
   // Pick the theme before the first paint: the saved choice, or else the device setting.
   (function () {
@@ -72,9 +73,10 @@
       <span id="notice-text"></span>
       <button type="button" class="link" id="notice-reload">Reload real data</button>
     </div>
-    <!-- The news helper fills this strip. It stays hidden and empty until then. -->
-    <div id="news-strip" hidden></div>
   </div>
+
+  <!-- One line of headlines just above the dock. demo/news.ts fills it. -->
+  <div id="news-strip" hidden></div>
 
   <p class="readout" id="readout" aria-label="Chart performance"></p>
 
@@ -82,7 +84,7 @@
     <button type="button" id="since-toggle" aria-pressed="false" aria-label="Since here" data-tip="Since here">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M20 5v14M7.5 12h9M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"/></svg>
     </button>
-    <button type="button" id="news-toggle" aria-pressed="false" aria-label="News" data-tip="News" hidden>
+    <button type="button" id="news-toggle" aria-pressed="false" aria-label="News" data-tip="News">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9.5h8M8 12.5h8M8 15.5h4.5"/></svg>
     </button>
     <button type="button" id="panel-toggle" aria-expanded="false" aria-controls="panel" aria-label="Stress tests" data-tip="Stress tests">
