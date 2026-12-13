@@ -1,19 +1,19 @@
 :root {
   color-scheme: dark;
-  --bg: #0b0d10; --raise: #15181d; --raise-2: #1f242b; --line: rgba(255, 255, 255, 0.08);
+  --bg: #07080a; --raise: #111317; --raise-2: #1b1f25; --line: rgba(255, 255, 255, 0.08);
   --text: #f2f4f6; --muted: #7d8794; --accent: #f5b83d; --on-accent: #17130a;
   --up: #3ecf8e; --down: #f0616d;
-  --veil: rgba(11, 13, 16, 0.78); --shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  --veil: rgba(7, 8, 10, 0.78); --shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --dock: 68px; /* room kept free under the chart for the dock row */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #ffffff; --raise: #f1f2f4; --raise-2: #ffffff; --line: rgba(10, 15, 25, 0.1);
+  --bg: #fbfaf7; --raise: #ffffff; --raise-2: #f1efea; --line: rgba(10, 15, 25, 0.1);
   --text: #0e1116; --muted: #68717d; --accent: #f5b83d; --on-accent: #17130a;
   --up: #0f9f62; --down: #d63b4a;
-  --veil: rgba(255, 255, 255, 0.82); --shadow: 0 12px 40px rgba(20, 25, 35, 0.16);
+  --veil: rgba(251, 250, 247, 0.82); --shadow: 0 12px 40px rgba(20, 25, 35, 0.16);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
@@ -32,8 +32,10 @@ svg .fill { fill: currentColor; stroke: none; }
 #chart { position: absolute; left: 0; top: 0; width: 100%; height: 100%; touch-action: none; }
 
 /* ---------- top left: symbol, price, change, status ---------- */
-.head { position: absolute; left: 20px; top: 16px; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+.head { position: absolute; z-index: 1; left: 20px; top: 16px; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
 .head .pills { pointer-events: auto; }
+/* A soft shade behind the price so it stays readable when candles pass under it. */
+.head::before { content: ""; position: absolute; z-index: -1; inset: -16px -90px -28px -20px; background: radial-gradient(ellipse at 30% 40%, var(--bg) 35%, transparent 72%); opacity: 0.85; }
 .price { margin-top: 14px; font-size: 60px; line-height: 1; font-weight: 650; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; transition: color 600ms ease-out; }
 .price.up { color: var(--up); transition-duration: 0ms; }
 .price.down { color: var(--down); transition-duration: 0ms; }
@@ -56,11 +58,11 @@ svg .fill { fill: currentColor; stroke: none; }
 @keyframes pulse { 50% { opacity: 0.25; } }
 
 /* ---------- pill groups with one gliding highlight ---------- */
-.tools { position: absolute; right: 84px; top: 16px; display: flex; gap: 10px; pointer-events: none; }
+.tools { position: absolute; z-index: 1; right: 84px; top: 16px; display: flex; gap: 10px; pointer-events: none; }
 .tools .pills { pointer-events: auto; }
 .pills { position: relative; display: inline-flex; padding: 3px; border-radius: 999px; background: var(--veil); box-shadow: inset 0 0 0 1px var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .pills button { position: relative; z-index: 1; min-width: 36px; height: 28px; padding: 0 11px; border-radius: 999px; color: var(--muted); font-size: 12.5px; font-weight: 550; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; transition: color 160ms ease-out, transform 120ms ease-out; }
-.pills button:hover { color: var(--text); }
+@media (hover: hover) { .pills button:hover { color: var(--text); } }
 .pills button:active { transform: scale(0.94); }
 .pills button[aria-pressed="true"] { color: var(--on-accent); }
 .pills.icons button { padding: 0 8px; }
@@ -73,7 +75,7 @@ svg .fill { fill: currentColor; stroke: none; }
 .readout .short { display: none; }
 .dock { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 10px); transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: 16px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); }
 .dock > button, .dock > a, .keys > button { position: relative; width: 40px; height: 38px; border-radius: 11px; display: grid; place-items: center; color: var(--muted); text-decoration: none; transition: color 160ms ease-out, background-color 160ms ease-out, transform 120ms ease-out; }
-.dock > button:hover, .dock > a:hover, .keys > button:hover { color: var(--text); background: var(--raise-2); }
+@media (hover: hover) { .dock > button:hover, .dock > a:hover, .keys > button:hover { color: var(--text); background: var(--raise-2); } }
 .dock > button:active, .dock > a:active, .keys > button:active { transform: scale(0.92); }
 .dock [aria-pressed="true"], .dock [aria-expanded="true"] { color: var(--on-accent); background: var(--accent); }
 .dock [aria-pressed="true"]:hover, .dock [aria-expanded="true"]:hover { color: var(--on-accent); background: var(--accent); }
@@ -104,7 +106,7 @@ kbd { min-width: 22px; padding: 1px 6px; border-radius: 5px; background: var(--r
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---------- stress tests sheet ---------- */
-.sheet { position: absolute; left: 20px; bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 12px); width: 360px; max-height: calc(100% - var(--dock) - 250px); overflow-y: auto; padding: 14px 16px 16px; border-radius: 16px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); animation: sheet 200ms var(--ease); }
+.sheet { position: absolute; left: 20px; bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 12px); width: 360px; max-height: calc(100% - var(--dock) - 200px); overflow-y: auto; padding: 14px 16px 16px; border-radius: 16px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); animation: sheet 200ms var(--ease); }
 .sheet.leaving { animation: sheet-out 160ms ease-in forwards; }
 @keyframes sheet { from { opacity: 0; transform: translateY(16px); } }
 @keyframes sheet-out { to { opacity: 0; transform: translateY(16px); } }
@@ -151,14 +153,15 @@ kbd { min-width: 22px; padding: 1px 6px; border-radius: 5px; background: var(--r
   .readout .short { display: inline; }
   .stack { bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 52px); }
   .notice { font-size: 12px; }
-  .sheet { left: 0; right: 0; bottom: 0; width: auto; max-height: 52%; border-radius: 18px 18px 0 0; padding: 12px 14px calc(env(safe-area-inset-bottom) + 14px); z-index: 5; }
+  .sheet { left: 10px; right: 10px; bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 6px); width: auto; max-height: 44%; }
   /* While the sheet is open the chart shrinks to the space above it, so the live price stays in view. */
-  #app.sheet-open .chart-wrap { bottom: 52%; }
-  #app.sheet-open .stack { bottom: calc(52% + 34px); }
-  #app.sheet-open .readout { bottom: calc(52% + 30px); }
+  #app.sheet-open .chart-wrap { bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 44% + 8px); }
+  #app.sheet-open .stack { bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 44% + 40px); }
+  #app.sheet-open .readout { display: none; }
 }
 @media (hover: none) { .keys { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+.pop .note { color: var(--muted); font-size: 11px; }

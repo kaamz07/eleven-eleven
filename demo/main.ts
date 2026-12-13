@@ -62,6 +62,12 @@ const testLog = $('test-log');
 const tip = $('tip');
 const countsBody = document.querySelector('#counts tbody') as HTMLElement;
 
+// What the big price shows now. Declared before the feed starts, because the feed reports its status at once.
+const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let shownPrice = '';
+let shownValue = 0;
+let tint = 0;
+
 const feed = createFeed({ relayUrl: RELAY_URL });
 let theme: 'light' | 'dark' = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 let symbol: string = DEFAULT_SYMBOL;
@@ -113,9 +119,7 @@ function mountChart(): void {
 
 /** Page settings the chart follows: the theme, and room at the top for the price shown over it. */
 function styleChart(): void {
-  const options = { theme, topInset: Math.round(head.offsetTop + head.offsetHeight + 8) };
-  // `theme` and `topInset` are newer than this page's copy of the library's types.
-  chart.setOptions(options as unknown as Parameters<Chart['setOptions']>[0]);
+  chart.setOptions({ theme, topInset: Math.round(head.offsetTop + head.offsetHeight + 8) });
 }
 
 function apply(event: UpdateEvent, source: Source, tally?: Partial<Record<UpdateOutcome, number>>): UpdateResult {
@@ -345,7 +349,7 @@ sinceToggle.addEventListener('click', () => {
 function renderTheme(): void {
   document.documentElement.dataset.theme = theme;
   themeToggle.setAttribute('aria-label', theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b0d10' : '#ffffff');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#07080a' : '#fbfaf7');
 }
 themeToggle.addEventListener('click', () => {
   theme = theme === 'dark' ? 'light' : 'dark';
@@ -534,10 +538,6 @@ function renderStatus(): void {
 
 // ---------- the big price ----------
 
-const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-let shownPrice = '';
-let shownValue = 0;
-let tint = 0;
 
 /** Show the newest real price. Only the digits that changed roll: up when the price rose, down when it fell. */
 function renderPrice(): void {
