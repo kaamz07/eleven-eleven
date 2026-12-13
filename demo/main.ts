@@ -447,6 +447,13 @@ function choose(row: HTMLElement | undefined): void {
 }
 
 $('symbol-name').textContent = symbol;
+// On phones the keyboard can cover the bottom of the page without resizing it: lift the sheet above it.
+const vv = window.visualViewport;
+if (vv) {
+  const lift = (): void => { picker.style.setProperty('--keyboard', `${Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))}px`); };
+  vv.addEventListener('resize', lift);
+  vv.addEventListener('scroll', lift);
+}
 symbolButton.addEventListener('click', () => showPicker(picker.hidden || picker.classList.contains('leaving')));
 $('picker-shade').addEventListener('pointerdown', () => showPicker(false, false));
 pickerSearch.addEventListener('input', listMarkets);
