@@ -76,24 +76,35 @@ async function fetchHistory(count: number): Promise<Candle[]> {
   return body.candles;
 }
 
+// After any drop (ours or the relay's), fetch the minutes we missed and let the chart repair itself.
+let behind = false;
+function repair(): void {
+  behind = false;
+  fetchHistory(120)
+    .then((recent) => { if (!stopped) chart.update({ type: 'reconcile', candles: recent }); })
+    .catch(() => {});
+}
+
 function connectLive(reconnecting: boolean): void {
   if (stopped) return;
   const ws = new WebSocket(RELAY.replace(/^http/, 'ws') + '/live');
   socket = ws;
   ws.onopen = () => {
     ws.send(JSON.stringify({ action: 'subscribe', symbol: SYMBOL }));
-    // After a drop, fetch the minutes we missed and let the chart repair itself.
-    if (reconnecting) {
-      fetchHistory(120)
-        .then((recent) => { if (!stopped) chart.update({ type: 'reconcile', candles: recent }); })
-        .catch(() => {});
-    }
+    if (reconnecting) behind = true;
   };
   ws.onmessage = (message) => {
-    let data: { type?: string; symbol?: string; time?: number; price?: number };
+    let data: { type?: string; symbol?: string; time?: number; price?: number; upstream?: string };
     try { data = JSON.parse(String(message.data)); } catch { return; }
+    if (data.type === 'status' && data.upstream === 'reconnecting') {
+      // The relay lost its own price source: the page connection is fine, but prices have stopped.
+      behind = true;
+      chart.update({ type: 'status', status: 'reconnecting' });
+      return;
+    }
     if (data.type !== 'tick' || data.symbol !== SYMBOL) return;
     if (typeof data.time !== 'number' || typeof data.price !== 'number') return;
+    if (behind) repair();
     chart.update({ type: 'status', status: 'live' });
     push({ type: 'tick', time: data.time, price: data.price });
   };

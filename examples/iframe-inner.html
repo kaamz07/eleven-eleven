@@ -71,20 +71,33 @@
       .finally(function () { clearTimeout(clock); });
   }
 
+  // After any drop (ours or the relay's), fetch the minutes we missed and let the chart repair itself.
+  var behind = false;
+  function repair() {
+    behind = false;
+    fetchHistory(120).then(function (recent) {
+      if (!stopped) chart.update({ type: 'reconcile', candles: recent });
+    }).catch(function () {});
+  }
+
   function connectLive(reconnecting) {
     if (stopped) return;
     socket = new WebSocket(RELAY.replace(/^http/, 'ws') + '/live');
     socket.onopen = function () {
       socket.send(JSON.stringify({ action: 'subscribe', symbol: SYMBOL }));
-      // After a drop, fetch the minutes we missed and let the chart repair itself.
-      if (reconnecting) fetchHistory(120).then(function (recent) {
-        if (!stopped) chart.update({ type: 'reconcile', candles: recent });
-      }).catch(function () {});
+      if (reconnecting) behind = true;
     };
     socket.onmessage = function (message) {
       var data;
       try { data = JSON.parse(message.data); } catch (e) { return; }
+      if (data.type === 'status' && data.upstream === 'reconnecting') {
+        // The relay lost its own price source: the page connection is fine, but prices have stopped.
+        behind = true;
+        chart.update({ type: 'status', status: 'reconnecting' });
+        return;
+      }
       if (data.type !== 'tick' || data.symbol !== SYMBOL) return;
+      if (behind) repair();
       chart.update({ type: 'status', status: 'live' });
       report(chart.update({ type: 'tick', time: data.time, price: data.price }));
     };
