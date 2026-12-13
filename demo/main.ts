@@ -200,9 +200,16 @@ async function syncFinished(): Promise<void> {
     let replaced = 0;
     if (candles.length) {
       replaced = apply({ type: 'reconcile', candles }, 'real').replaced ?? 0;
-      serverNewest = candles[candles.length - 1].time;
+      // The minute of the newest live price keeps its live close in the chart, so do not tick it off
+      // as settled until a newer price has arrived: the next check then replaces it with the server's.
+      const settled = Math.min(candles[candles.length - 1].time, (lastTick ? lastTick.time : Infinity) - MINUTE);
+      serverNewest = Math.max(serverNewest, settled);
     }
-    if (report) say(`Back online. The server sent ${replaced} finished ${replaced === 1 ? 'minute' : 'minutes'} to fill what was missed. The newest minute follows once it is published.`);
+    if (report) {
+      say(replaced
+        ? `Back online. The server sent ${replaced} finished ${replaced === 1 ? 'minute' : 'minutes'} to fill what was missed.`
+        : 'Back online. No whole minute was missed, so there is no hole to fill. The minutes that lost some prices are replaced by the server\'s record as soon as it publishes them (under a minute).');
+    }
   } catch {
     if (report && id === loadId) say('Back online, but the missed minutes could not be fetched yet. Trying again.');
     if (report) backOnline = true;
