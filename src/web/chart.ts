@@ -29,6 +29,8 @@ export interface Chart {
   /** Jump to the newest candle and follow it. */
   goLive(): void;
   getStats(): ChartStats;
+  /** The chart in one plain sentence. Also kept on the canvas as its screen-reader label. */
+  describe(): string;
   /** "Since here": measure from the candle at this time until now. Pass null to clear. A tap on a candle does the same. */
   setAnchor(time: number | null): void;
   /** The current "since here" numbers, or null. */
@@ -66,6 +68,7 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
   let easeFrom = NaN, easeTo = NaN, easeStart = 0, easeTime = -1;
   // Glide after a flick, in pixels per ms.
   let velocity = 0, glideAt = 0;
+  let labelAt = 0, lastLabel = '';
   let lastView = '', lastHover = '', lastSince = '';
 
   const tz = () => (engine.options.tzOffsetMinutes ?? -new Date().getTimezoneOffset()) * 60_000;
@@ -107,6 +110,12 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
       play(scene.cmds, painter);
       painter.end();
       frames++;
+    }
+    // Keep the screen-reader label fresh, but not chatty: at most once every few seconds.
+    if (now - labelAt > 4000 || labelAt === 0) {
+      labelAt = now || 1;
+      const label = E.describe(engine, tz());
+      if (label !== lastLabel) { lastLabel = label; canvas.setAttribute('aria-label', label); }
     }
     drawMs = win.performance.now() - t0;
     announce();
@@ -326,6 +335,7 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
       invalidate();
     },
     getSince: () => E.sinceInfo(engine),
+    describe: () => E.describe(engine, tz()),
     getStats: () => ({
       stored: engine.store.length, cap: engine.store.cap, drawn: scene?.drawn ?? 0, drawMs, frames,
       outcomes: { ...engine.feed.counts }, evicted: engine.store.evicted,

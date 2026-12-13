@@ -104,6 +104,7 @@ export function buildScene(input: SceneInput): Scene {
   cmds.push({ k: 'line', x1: p.x, y1: p.y + p.h, x2: s.width, y2: p.y + p.h, color: c.axis, width: 1 });
   cmds.push({ k: 'line', x1: p.x + p.w, y1: p.y, x2: p.x + p.w, y2: p.y + p.h, color: c.axis, width: 1 });
 
+  const bands: { x1: number; x2: number; text: string; shown: boolean }[] = [];
   cmds.push({ k: 'clip', x: p.x, y: p.y, w: p.w, h: p.h });
   if (price) {
     const Y = (v: number) => priceToY(v, price, p.y, p.h);
@@ -142,6 +143,7 @@ export function buildScene(input: SceneInput): Scene {
       const short = 'No data ' + formatDuration(to - from);
       const room = x2 - x1 - 12;
       const label = measure(full, fs) <= room ? full : measure(short, fs) <= room ? short : '';
+      bands.push({ x1, x2, text: full, shown: label === full });
       if (label) cmds.push({ k: 'text', text: label, x: (x1 + x2) / 2, y: p.y + p.h - 12, color: c.gap, size: fs, align: 'center', baseline: 'bottom' });
     }
 
@@ -222,6 +224,16 @@ export function buildScene(input: SceneInput): Scene {
     const tx = Math.min(Math.max(cx - tw / 2, p.x), p.x + p.w - tw);
     cmds.push({ k: 'rect', x: tx, y: p.y + p.h + 1, w: tw, h: s.axisH - 2, fill: c.labelBg });
     cmds.push({ k: 'text', text: tl, x: tx + tw / 2, y: p.y + p.h + s.axisH / 2, color: c.labelText, size: fs, align: 'center', baseline: 'middle' });
+    // Pointing at a missing stretch too narrow for its label: say what it is next to the pointer.
+    const band = bands.find((b) => ch.x >= b.x1 && ch.x <= b.x2 && !b.shown);
+    if (band) {
+      const bw = measure(band.text, fs) + 16, bh = fs + 12;
+      const bx = Math.min(Math.max(ch.x - bw / 2, p.x + 4), p.x + p.w - bw - 4);
+      const by = Math.max(p.y + 4, ch.y - bh - 10);
+      cmds.push({ k: 'rect', x: bx, y: by, w: bw, h: bh, fill: c.panel });
+      cmds.push({ k: 'rect', x: bx, y: by + bh - 1, w: bw, h: 1, fill: c.gap });
+      cmds.push({ k: 'text', text: band.text, x: bx + bw / 2, y: by + bh / 2, color: c.gap, size: fs, align: 'center', baseline: 'middle' });
+    }
     scene.hover = { candle: candleOf(cols, i), time: cols.time[i]!, price: pr, x: cx, y: ch.y };
   }
 

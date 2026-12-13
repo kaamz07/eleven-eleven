@@ -8,6 +8,7 @@ import { type Columns, aggregate } from './timeframe.ts';
 import * as S from './state.ts';
 import { type Scene, buildScene } from './scene.ts';
 import { since } from './since.ts';
+import { describe as describeView } from './describe.ts';
 import type { SinceInfo } from './types.ts';
 
 export interface Engine {
@@ -130,4 +131,8 @@ function liveSince(info: SinceInfo | null, liveClose?: number): SinceInfo | null
   if (!info || liveClose === undefined) return info;
   const change = liveClose - info.from;
   return { ...info, to: liveClose, change, changePct: info.from ? (change / info.from) * 100 : 0 };
+}
+
+export function describe(e: Engine, tzOffsetMs: number): string {
+  return describeView(columns(e), tfMs(e), e.state.view, tzOffsetMs, e.state.status, sinceInfo(e));
 }
