@@ -43,9 +43,7 @@ function el<T extends HTMLElement>(id: string): T {
   return found as T;
 }
 
-const candles = sampleCandles(600);
 const chart: Chart = createChart(el('chart'), { type: 'candles', timeframe: '1m' });
-chart.setHistory(candles);
 
 let gaps = 0;
 const unsubscribe = [
@@ -53,17 +51,89 @@ const unsubscribe = [
   chart.on('gap', () => { el('gaps').textContent = String(++gaps); }),
 ];
 
-chart.update({ type: 'status', status: 'live' });
-
-let price = candles[candles.length - 1]!.close;
 let sent = 0;
-const timer = setInterval(() => {
-  price += (random() - 0.5) * 30;
-  const event: UpdateEvent = { type: 'tick', time: Date.now(), price };
+function push(event: UpdateEvent): void {
   const result: UpdateResult = chart.update(event);
   el('sent').textContent = String(++sent);
   el('outcome').textContent = result.outcome;
-}, 1000);
+}
+
+// --- Real prices: the project's relay hands out history and a live stream, no key needed. ---
+const RELAY = 'https://eleven-eleven-feed.mohamedkamil2000.workers.dev';
+const SYMBOL = 'BTC/USD';
+let socket: WebSocket | undefined;
+let retry: ReturnType<typeof setTimeout> | undefined;
+let timer: ReturnType<typeof setInterval> | undefined;
+let stopped = false;
+
+async function fetchHistory(count: number): Promise<Candle[]> {
+  const reply = await fetch(`${RELAY}/history?symbol=${encodeURIComponent(SYMBOL)}&count=${count}`, {
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!reply.ok) throw new Error(`relay said ${reply.status}`);
+  const body = (await reply.json()) as { candles?: Candle[] };
+  if (!body.candles?.length) throw new Error('relay sent no candles');
+  return body.candles;
+}
+
+// After any drop (ours or the relay's), fetch the minutes we missed and let the chart repair itself.
+let behind = false;
+function repair(): void {
+  behind = false;
+  fetchHistory(120)
+    .then((recent) => { if (!stopped) chart.update({ type: 'reconcile', candles: recent }); })
+    .catch(() => {});
+}
+
+function connectLive(reconnecting: boolean): void {
+  if (stopped) return;
+  const ws = new WebSocket(RELAY.replace(/^http/, 'ws') + '/live');
+  socket = ws;
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ action: 'subscribe', symbol: SYMBOL }));
+    if (reconnecting) behind = true;
+  };
+  ws.onmessage = (message) => {
+    let data: { type?: string; symbol?: string; time?: number; price?: number; upstream?: string };
+    try { data = JSON.parse(String(message.data)); } catch { return; }
+    if (data.type === 'status' && data.upstream === 'reconnecting') {
+      // The relay lost its own price source: the page connection is fine, but prices have stopped.
+      behind = true;
+      chart.update({ type: 'status', status: 'reconnecting' });
+      return;
+    }
+    if (data.type !== 'tick' || data.symbol !== SYMBOL) return;
+    if (typeof data.time !== 'number' || typeof data.price !== 'number') return;
+    if (behind) repair();
+    chart.update({ type: 'status', status: 'live' });
+    push({ type: 'tick', time: data.time, price: data.price });
+  };
+  ws.onclose = () => {
+    if (stopped) return;
+    chart.update({ type: 'status', status: 'reconnecting' });
+    retry = setTimeout(() => connectLive(true), 3000);
+  };
+}
+
+chart.update({ type: 'status', status: 'connecting' });
+fetchHistory(600).then((candles) => {
+  if (stopped) return;
+  el('source').textContent = `Real prices: ${SYMBOL} through the relay`;
+  chart.setHistory(candles);
+  connectLive(false);
+}).catch(() => {
+  if (stopped) return;
+  // Relay not reachable: fall back to the made-up series and one made-up price a second.
+  el('source').textContent = 'Sample data: a made-up random walk, not real prices (the relay could not be reached)';
+  const candles = sampleCandles(600);
+  let price = candles[candles.length - 1]!.close;
+  chart.setHistory(candles);
+  chart.update({ type: 'status', status: 'live' });
+  timer = setInterval(() => {
+    price += (random() - 0.5) * 30;
+    push({ type: 'tick', time: Date.now(), price });
+  }, 1000);
+});
 
 el<HTMLSelectElement>('timeframe').addEventListener('change', (e) => {
   chart.setTimeframe((e.target as HTMLSelectElement).value as Timeframe);
@@ -78,7 +148,10 @@ el<HTMLButtonElement>('type').addEventListener('click', (e) => {
 
 window.addEventListener('pagehide', (e) => {
   if (e.persisted) return; // kept for the Back button: leave the chart running
+  stopped = true;
+  clearTimeout(retry);
   clearInterval(timer);
+  socket?.close();
   for (const off of unsubscribe) off();
   chart.destroy();
 });

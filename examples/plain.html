@@ -10,7 +10,7 @@
 <h1>Plain HTML, no tooling</h1>
 <p>One script tag and a few lines of JavaScript. Nothing to install or build. <a href="./">All examples</a></p>
 <div class="bar">
-  <span class="badge">Sample data: a made-up random walk, not real prices</span>
+  <span id="source" class="badge">Loading prices…</span>
   <span>Live updates sent: <b id="sent">0</b></span>
   <span>Last result: <b id="outcome">none yet</b></span>
   <select id="timeframe" aria-label="Timeframe">
@@ -22,7 +22,7 @@
 <!-- The whole library: one plain script that defines the global `ElevenEleven`. -->
 <script src="../dist/eleven-eleven.js"></script>
 <script>
-  // --- Sample data: the same made-up series on every load (fixed seed). ---
+  // --- Fallback sample data: the same made-up series on every load (fixed seed). ---
   var MINUTE = 60000;
   var seed = 1111;
   function random() { // small repeatable random number maker (mulberry32)
@@ -51,20 +51,96 @@
     return candles;
   }
 
-  // --- The integration: create, load history, push live prices. ---
-  var candles = sampleCandles(600);
-  var chart = ElevenEleven.createChart(document.getElementById('chart'));
-  chart.setHistory(candles);
-  chart.update({ type: 'status', status: 'live' });
-
-  var price = candles[candles.length - 1].close;
   var sent = 0;
-  var timer = setInterval(function () {
-    price += (random() - 0.5) * 30;
-    var result = chart.update({ type: 'tick', time: Date.now(), price: price });
+  function report(result) {
     document.getElementById('sent').textContent = String(++sent);
     document.getElementById('outcome').textContent = result.outcome;
-  }, 1000);
+  }
+  function label(text) { document.getElementById('source').textContent = text; }
+
+  // --- Real prices: the project's relay hands out history and a live stream, no key needed. ---
+  var RELAY = 'https://eleven-eleven-feed.mohamedkamil2000.workers.dev';
+  var SYMBOL = 'BTC/USD';
+  var socket = null, retry = 0, stopped = false;
+
+  function fetchHistory(count) {
+    var giveUp = new AbortController();
+    var clock = setTimeout(function () { giveUp.abort(); }, 5000);
+    return fetch(RELAY + '/history?symbol=' + encodeURIComponent(SYMBOL) + '&count=' + count, { signal: giveUp.signal })
+      .then(function (reply) { if (!reply.ok) throw new Error('relay said ' + reply.status); return reply.json(); })
+      .then(function (body) {
+        if (!body.candles || !body.candles.length) throw new Error('relay sent no candles');
+        return body.candles;
+      })
+      .finally(function () { clearTimeout(clock); });
+  }
+
+  // After any drop (ours or the relay's), fetch the minutes we missed and let the chart repair itself.
+  var behind = false;
+  function repair() {
+    behind = false;
+    fetchHistory(120).then(function (recent) {
+      if (!stopped) chart.update({ type: 'reconcile', candles: recent });
+    }).catch(function () {});
+  }
+
+  function connectLive(reconnecting) {
+    if (stopped) return;
+    socket = new WebSocket(RELAY.replace(/^http/, 'ws') + '/live');
+    socket.onopen = function () {
+      socket.send(JSON.stringify({ action: 'subscribe', symbol: SYMBOL }));
+      if (reconnecting) behind = true;
+    };
+    socket.onmessage = function (message) {
+      var data;
+      try { data = JSON.parse(message.data); } catch (e) { return; }
+      if (data.type === 'status' && data.upstream === 'reconnecting') {
+        // The relay lost its own price source: the page connection is fine, but prices have stopped.
+        behind = true;
+        chart.update({ type: 'status', status: 'reconnecting' });
+        return;
+      }
+      if (data.type !== 'tick' || data.symbol !== SYMBOL) return;
+      if (behind) repair();
+      chart.update({ type: 'status', status: 'live' });
+      report(chart.update({ type: 'tick', time: data.time, price: data.price }));
+    };
+    socket.onclose = function () {
+      if (stopped) return;
+      chart.update({ type: 'status', status: 'reconnecting' });
+      retry = setTimeout(function () { connectLive(true); }, 3000);
+    };
+  }
+
+  function stopFeed() {
+    stopped = true;
+    clearTimeout(retry);
+    clearInterval(timer);
+    if (socket) socket.close();
+  }
+
+  // --- The integration: create, load history, push live prices. ---
+  var chart = ElevenEleven.createChart(document.getElementById('chart'));
+  var timer = 0;
+  chart.update({ type: 'status', status: 'connecting' });
+  fetchHistory(600).then(function (candles) {
+    if (stopped) return;
+    label('Real prices: ' + SYMBOL + ' through the relay');
+    chart.setHistory(candles);
+    connectLive(false);
+  }).catch(function () {
+    if (stopped) return;
+    // Relay not reachable: fall back to the made-up series and one made-up price a second.
+    label('Sample data: a made-up random walk, not real prices (the relay could not be reached)');
+    var candles = sampleCandles(600);
+    var price = candles[candles.length - 1].close;
+    chart.setHistory(candles);
+    chart.update({ type: 'status', status: 'live' });
+    timer = setInterval(function () {
+      price += (random() - 0.5) * 30;
+      report(chart.update({ type: 'tick', time: Date.now(), price: price }));
+    }, 1000);
+  });
 
   document.getElementById('timeframe').addEventListener('change', function (e) {
     chart.setTimeframe(e.target.value);
@@ -73,7 +149,7 @@
   // Clean up when the page goes away for good.
   window.addEventListener('pagehide', function (e) {
     if (e.persisted) return; // kept for the Back button: leave the chart running
-    clearInterval(timer);
+    stopFeed();
     chart.destroy();
   });
 </script>
