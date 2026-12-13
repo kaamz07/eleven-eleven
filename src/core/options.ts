@@ -66,6 +66,7 @@ export const DEFAULT_OPTIONS: ChartOptions = {
   highLow: true,
   topInset: 0,
   motion: true,
+  historyGapNote: 'missing in history',
 };
 
 /** Copy `patch` over `base` without changing either. Choosing a theme swaps the whole colour set first. */

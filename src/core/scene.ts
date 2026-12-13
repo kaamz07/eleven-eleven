@@ -163,7 +163,7 @@ export function buildScene(input: SceneInput): Scene {
       cmds.push({ k: 'line', x1: x2, y1: p.y, x2, y2: p.y + p.h, color: c.gap, width: 1, dash: [3, 3] });
       let reason: Gap['reason'] = 'history-gap';
       for (const g of input.gaps) if (g.from < to && g.to > from) { reason = g.reason; if (reason === 'disconnect') break; }
-      const full = 'No data \u00b7 ' + formatDuration(to - from) + ' \u00b7 ' + REASON[reason];
+      const full = 'No data \u00b7 ' + formatDuration(to - from) + ' \u00b7 ' + (reason === 'history-gap' ? o.historyGapNote : REASON[reason]);
       const short = 'No data ' + formatDuration(to - from);
       const room = x2 - x1 - 12;
       const label = measure(full, fs) <= room ? full : measure(short, fs) <= room ? short : '';

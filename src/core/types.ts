@@ -146,6 +146,8 @@ export interface ChartOptions {
   topInset: number;
   /** Short easing on live prices, scale changes and switches. Off also when the device asks for less motion. Default true. */
   motion: boolean;
+  /** Why a hole in the history is there, shown on its band. A market that shuts overnight can say "market closed". Default "missing in history". */
+  historyGapNote: string;
   fontFamily: string;
   fontSize: number;
   /** Decimal places for prices. Default: worked out from the data. */
