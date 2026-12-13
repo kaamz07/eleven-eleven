@@ -11,6 +11,7 @@ export interface FeedState {
   recentTime: Float64Array;
   recentPrice: Float64Array;
   recentAt: number;
+  recentIds: Set<string | number>;
   /** Start of the first candle that arrived live (not from history). 0 if none yet. */
   liveSince: number;
   /** Spans when the feed was disconnected, as [from, to] pairs in ms. Bounded. */
@@ -27,13 +28,13 @@ const MAX_DISCONNECTS = 64;
 export function createFeedState(store: CandleStore, baseMs: number): FeedState {
   return {
     store, baseMs,
-    recentTime: new Float64Array(RECENT), recentPrice: new Float64Array(RECENT), recentAt: 0,
+    recentTime: new Float64Array(RECENT), recentPrice: new Float64Array(RECENT), recentAt: 0, recentIds: new Set(),
     liveSince: 0, disconnects: [], disconnectedAt: 0, counts: {},
   };
 }
 
 export function resetFeedState(f: FeedState): void {
-  f.recentTime.fill(0); f.recentPrice.fill(0); f.recentAt = 0;
+  f.recentTime.fill(0); f.recentPrice.fill(0); f.recentAt = 0; f.recentIds.clear();
   f.liveSince = 0; f.disconnects = []; f.disconnectedAt = 0;
 }
 
@@ -82,27 +83,41 @@ export function gapsBetween(f: FeedState, from: number, to: number): Gap[] {
 }
 
 /** One raw live price. */
-export function applyTick(f: FeedState, time: number, price: number, volume = 0): UpdateResult {
+export function applyTick(f: FeedState, time: number, price: number, volume = 0, id?: string | number): UpdateResult {
   const s = f.store;
   if (!Number.isFinite(time) || !Number.isFinite(price) || price <= 0) return done(f, { outcome: 'ignored-invalid' });
   const t = Math.floor(time / f.baseMs) * f.baseMs;
   if (s.length && t < s.time[0]!) return done(f, { outcome: 'dropped-too-old', candleTime: t });
-  if (seenBefore(f, time, price)) return done(f, { outcome: 'ignored-duplicate', candleTime: t });
-  remember(f, time, price);
-
+  if (id !== undefined) {
+    if (f.recentIds.has(id)) return done(f, { outcome: 'ignored-duplicate', candleTime: t });
+    f.recentIds.add(id);
+    // Forget the oldest ids so this never grows without limit.
+    if (f.recentIds.size > RECENT * 4) for (const old of f.recentIds) { f.recentIds.delete(old); if (f.recentIds.size <= RECENT * 2) break; }
+  }
   const newest = s.length ? s.time[s.length - 1]! : -Infinity;
   const i = findIndex(s, t);
   if (i >= 0) {
+    // A finished candle from server history has its final close: no live price may move it.
+    const lastTick = s.local[i] || t === newest ? s.lastTick[i]! : Infinity;
+    // A repeat is: the same moment and price as the candle's current close (nothing would change),
+    // or an older moment and price we have already taken in.
+    if (id === undefined && (time === lastTick ? price === s.close[i] : time < lastTick && seenBefore(f, time, price))) {
+      return done(f, { outcome: 'ignored-duplicate', candleTime: t });
+    }
+    remember(f, time, price);
     // The candle exists. High and low can always widen.
     if (price > s.high[i]!) s.high[i] = price;
     if (price < s.low[i]!) s.low[i] = price;
     s.volume[i] = s.volume[i]! + volume;
-    const isNewestPrice = time >= s.lastTick[i]!;
+    // Only a price at least as new as the newest one seen may set the close.
+    // Feeds that stamp to the minute send many prices with one time: arrival order decides.
+    const isNewestPrice = time >= lastTick;
     if (isNewestPrice) { s.close[i] = price; s.lastTick[i] = time; }
     s.version++;
     // "applied" only when this moved the live edge forward; anything late is "merged".
     return done(f, { outcome: t === newest && isNewestPrice ? 'applied' : 'merged', candleTime: t });
   }
+  remember(f, time, price);
   const candle: Candle = { time: t, open: price, high: price, low: price, close: price, volume };
   const at = upsert(s, candle, true, time);
   if (!f.liveSince) f.liveSince = t;

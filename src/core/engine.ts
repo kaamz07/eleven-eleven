@@ -67,7 +67,7 @@ export function update(e: Engine, ev: UpdateEvent, now: number): UpdateResult {
   const before = extent(e);
   let r: UpdateResult;
   if (!ev || typeof ev !== 'object') r = { outcome: 'ignored-invalid' };
-  else if (ev.type === 'tick') r = applyTick(e.feed, ev.time, ev.price, ev.volume ?? 0);
+  else if (ev.type === 'tick') r = applyTick(e.feed, ev.time, ev.price, ev.volume ?? 0, ev.id);
   else if (ev.type === 'candle') r = applyCandle(e.feed, ev.candle);
   else if (ev.type === 'reconcile') r = reconcile(e.feed, ev.candles);
   else if (ev.type === 'status') {

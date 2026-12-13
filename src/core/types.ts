@@ -30,6 +30,8 @@ export interface TickEvent {
   time: number;
   price: number;
   volume?: number;
+  /** Optional unique id from the feed. When present, a repeated id is always a duplicate. */
+  id?: string | number;
 }
 
 /** One finished or in-progress base-interval candle from a live stream. */

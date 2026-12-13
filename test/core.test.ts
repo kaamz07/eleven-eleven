@@ -58,6 +58,33 @@ test('a late price can widen high and low but never changes the close', () => {
   assert.equal(f.store.close[9], 111);
 });
 
+test('feeds that stamp every price to the minute: arrival order sets the close', () => {
+  const f = feed();
+  const t = T0 + 10 * MIN;
+  for (const p of [235.5, 232.92, 232.92, 235.51, 235.5, 235.51, 239.53]) applyTick(f, t, p);
+  assert.equal(f.store.close[10], 239.53);
+  applyTick(f, t, 235.5);
+  assert.equal(f.store.close[10], 235.5, 'a price seen earlier in the minute can be the newest again');
+  assert.equal(f.store.high[10], 239.53);
+  assert.equal(f.counts['ignored-duplicate'], 1, 'only the immediate repeat (232.92 twice) changed nothing');
+});
+
+test('when the feed gives ids, a repeated id is a duplicate whatever its price', () => {
+  const f = feed();
+  applyTick(f, T0 + 10 * MIN, 120, 0, 'a1');
+  applyTick(f, T0 + 10 * MIN, 121, 0, 'a2');
+  assert.equal(applyTick(f, T0 + 10 * MIN, 120, 0, 'a1').outcome, 'ignored-duplicate');
+  assert.equal(f.store.close[10], 121);
+  assert.equal(applyTick(f, T0 + 10 * MIN, 120, 0, 'a3').outcome, 'applied');
+});
+
+test('a finished candle from server history never has its close moved by a live price', () => {
+  const f = feed();
+  const close = f.store.close[4];
+  assert.equal(applyTick(f, T0 + 4 * MIN + 59_000, 104.5).outcome, 'merged');
+  assert.equal(f.store.close[4], close);
+});
+
 test('a late price for an older candle is merged there, not into the newest', () => {
   const f = feed();
   applyTick(f, T0 + 10 * MIN, 120);
