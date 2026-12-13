@@ -108,6 +108,8 @@ export interface ChartColors {
   /** "Since here": tint over the measured span, and the panel behind its numbers. */
   sinceFill: string;
   panel: string;
+  /** Text on the panel. */
+  panelText: string;
   /** Rising and falling numbers (change readouts). Candles use `up` and `down`. */
   positive: string;
   negative: string;

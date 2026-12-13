@@ -320,7 +320,7 @@ export function buildScene(input: SceneInput): Scene {
       const bx = Math.min(Math.max(near.x - bw / 2, p.x + 4), p.x + p.w - bw - 4), by = near.y - 14 - bh;
       cmds.push({ k: 'rect', x: bx, y: by, w: bw, h: bh, fill: c.panel });
       cmds.push({ k: 'rect', x: bx, y: by + bh - 1, w: bw, h: 1, fill: c.accent });
-      cmds.push({ k: 'text', text, x: bx + 10, y: by + bh / 2, color: c.labelText, size: fs, align: 'left', baseline: 'middle' });
+      cmds.push({ k: 'text', text, x: bx + 10, y: by + bh / 2, color: c.panelText, size: fs, align: 'left', baseline: 'middle' });
       cmds.push({ k: 'circle', x: near.x, y: near.y, r: 5.5, fill: c.accent });
       cmds.push({ k: 'circle', x: near.x, y: near.y, r: 2, fill: c.background });
     }
@@ -395,7 +395,7 @@ export function buildScene(input: SceneInput): Scene {
       y += bigSize + 8;
       for (const [k, v] of rows) {
         cmds.push({ k: 'text', text: k, x: bx + pad, y, color: c.text, size: fs, align: 'left', baseline: 'top' });
-        cmds.push({ k: 'text', text: v, x: bx + w - pad, y, color: c.labelText, size: fs, align: 'right', baseline: 'top' });
+        cmds.push({ k: 'text', text: v, x: bx + w - pad, y, color: c.panelText, size: fs, align: 'right', baseline: 'top' });
         y += lh;
       }
       if (note) cmds.push({ k: 'text', text: note, x: bx + pad, y, color: c.gap, size: fs, align: 'left', baseline: 'top' });
