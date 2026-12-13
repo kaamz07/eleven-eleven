@@ -70,8 +70,9 @@
     chart.setTimeframe(e.target.value);
   });
 
-  // Clean up when the page goes away.
-  window.addEventListener('pagehide', function () {
+  // Clean up when the page goes away for good.
+  window.addEventListener('pagehide', function (e) {
+    if (e.persisted) return; // kept for the Back button: leave the chart running
     clearInterval(timer);
     chart.destroy();
   });

@@ -76,7 +76,8 @@ el<HTMLButtonElement>('type').addEventListener('click', (e) => {
   (e.target as HTMLButtonElement).textContent = type === 'candles' ? 'Switch to line' : 'Switch to candles';
 });
 
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', (e) => {
+  if (e.persisted) return; // kept for the Back button: leave the chart running
   clearInterval(timer);
   for (const off of unsubscribe) off();
   chart.destroy();

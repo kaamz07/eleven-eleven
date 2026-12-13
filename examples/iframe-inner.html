@@ -55,7 +55,8 @@
     }
   }, 1000);
 
-  window.addEventListener('pagehide', function () {
+  window.addEventListener('pagehide', function (e) {
+    if (e.persisted) return; // kept for the Back button: leave the chart running
     clearInterval(timer);
     chart.destroy();
   });
