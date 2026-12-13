@@ -194,8 +194,8 @@ npm run build     # prints the bundle size and fails over 30 KB gzipped
 
 | File | Raw | Gzipped |
 |---|---|---|
-| `dist/eleven-eleven.esm.js` | 43.7 KB | 16.7 KB |
-| `dist/eleven-eleven.js` (plain script) | 44.2 KB | 17.0 KB |
+| `dist/eleven-eleven.esm.js` | 43.9 KB | 16.8 KB |
+| `dist/eleven-eleven.js` (plain script) | 44.4 KB | 17.0 KB |
 
 Budget: 30 KB gzipped.
 
