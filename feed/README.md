@@ -12,10 +12,11 @@ A small Cloudflare Worker that sits between the demo page and Twelve Data.
 |---|---|
 | `GET /history?symbol=BTC/USD&count=1000&before=<ms>` | `{ symbol, candles }`: one-minute candles, oldest first, times in milliseconds (UTC). `before` asks for candles strictly older than that time. `count` is 1 to 5000. |
 | `GET /live` (WebSocket) | Send `{"action":"subscribe","symbol":"BTC/USD"}`. Receive `{"type":"tick","symbol","time","price"}` for every raw price, and `{"type":"status","upstream":"live"}` when the relay's own connection changes. |
+| `GET /symbols` | `{ symbols }`: each is `{ symbol, name, kind, always }`. `always` is true for markets that trade all week. |
 | `GET /news?symbol=BTC/USD` | `{ symbol, items, fetchedAt }`: up to 20 headlines from the last 48 hours, newest first. Each item is `{ id, time, title, source, url }`, `time` in milliseconds. Shared for 3 minutes. If the news source is down: the last good list with `stale: true`, or `{ items: [], error }`. |
 | `GET /health` | What the relay is doing: connection state, browsers connected, prices passed on. |
 
-Symbols: `BTC/USD` and `ETH/USD`.
+Symbols: 16 markets, listed by `GET /symbols`: crypto (`BTC/USD`, `ETH/USD`, `SOL/USD`, `XRP/USD`, `DOGE/USD`, `BNB/USD`), currencies (`EUR/USD`, `GBP/USD`, `USD/JPY`), gold (`XAU/USD`), stocks (`AAPL`, `NVDA`, `TSLA`, `MSFT`) and funds (`SPY`, `QQQ`). The relay asks Twelve Data only for the symbols some browser is watching, and stops asking when nobody is.
 
 ## News
 
