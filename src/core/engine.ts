@@ -1,6 +1,6 @@
 // The engine: storage + update rules + view state, joined behind a few plain functions.
 // Still pure: no browser, no timers. The web layer calls these and asks for a scene to draw.
-import type { Candle, ChartOptions, Timeframe, UpdateEvent, UpdateResult, ViewRange } from './types.ts';
+import type { Candle, ChartOptions, Marker, Timeframe, UpdateEvent, UpdateResult, ViewRange } from './types.ts';
 import { TIMEFRAME_MS } from './types.ts';
 import { type CandleStore, createStore, prepend, setAll } from './store.ts';
 import { type FeedState, applyCandle, applyTick, createFeedState, gapsBetween, noteStatus, reconcile, resetFeedState } from './rules.ts';
@@ -19,6 +19,7 @@ export interface Engine {
   /** Larger candles, rebuilt only when the data or timeframe changed. */
   cache: { version: number; tf: Timeframe; cols: Columns } | null;
   sinceCache: { version: number; anchor: number; info: SinceInfo | null } | null;
+  markers: Marker[];
 }
 
 export function createEngine(options: ChartOptions): Engine {
@@ -27,7 +28,7 @@ export function createEngine(options: ChartOptions): Engine {
     options, store,
     feed: createFeedState(store, options.baseIntervalMs),
     state: S.createState(options.timeframe, options.type),
-    cache: null, sinceCache: null,
+    cache: null, sinceCache: null, markers: [],
   };
 }
 
@@ -116,10 +117,28 @@ export function setAnchor(e: Engine, time: number | null): void {
   e.state = S.setAnchor(e.state, time);
 }
 
-export function scene(e: Engine, measure: (t: string, size: number, bold?: boolean) => number, tzOffsetMs: number, liveClose?: number): Scene {
-  const tf = tfMs(e);
+/** Replace the marker dots. Kept oldest first; anything that is not a real time is dropped. */
+export function setMarkers(e: Engine, markers: readonly Marker[]): void {
+  e.markers = markers.filter((m) => m && Number.isFinite(m.time)).slice(0, 500).sort((a, b) => a.time - b.time);
+}
+
+/** Values that are mid-ease this frame. All optional: without them the scene is the settled picture. */
+export interface Motion {
+  liveClose?: number;
+  price?: { min: number; max: number } | null;
+  fade?: number;
+  pulse?: number;
+  sinceAlpha?: number;
+  /** Slide the view sideways by this many ms (a new candle easing in). */
+  shift?: number;
+}
+
+export function scene(e: Engine, measure: (t: string, size: number, bold?: boolean) => number, tzOffsetMs: number, m: Motion = {}): Scene {
+  const tf = tfMs(e), liveClose = m.liveClose;
+  const state = m.shift ? { ...e.state, view: { from: e.state.view.from + m.shift, to: e.state.view.to + m.shift } } : e.state;
   return buildScene({
-    state: e.state, cols: columns(e), tfMs: tf, baseMs: e.options.baseIntervalMs, options: e.options,
+    markers: e.markers, price: m.price, fade: m.fade, pulse: m.pulse, sinceAlpha: m.sinceAlpha,
+    state, cols: columns(e), tfMs: tf, baseMs: e.options.baseIntervalMs, options: e.options,
     tzOffsetMs, gaps: gapsBetween(e.feed, e.state.view.from - tf, e.state.view.to + tf), measure, liveClose,
     atLive: S.atLiveEdge(e.state, extent(e)),
     since: liveSince(sinceInfo(e), liveClose),

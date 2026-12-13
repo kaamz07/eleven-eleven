@@ -9,7 +9,8 @@ import { since } from '../src/core/since.ts';
 import { describe } from '../src/core/describe.ts';
 import * as E from '../src/core/engine.ts';
 import * as S from '../src/core/state.ts';
-import { DEFAULT_OPTIONS } from '../src/core/options.ts';
+import { DEFAULT_OPTIONS, THEMES, mergeOptions } from '../src/core/options.ts';
+import { truncate } from '../src/core/scene.ts';
 import type { Candle } from '../src/core/types.ts';
 
 const MIN = 60_000;
@@ -429,4 +430,62 @@ test('remembered event ids are bounded', () => {
   const f = feed();
   for (let i = 0; i < 5000; i++) applyTick(f, T0 + 9 * MIN, 100 + (i % 3), 0, 'id' + i);
   assert.ok(f.recentIds.size <= 1024);
+});
+
+// ---------- polish: themes, markers, volume, high and low, motion inputs ----------
+
+test('choosing a theme swaps every colour, and single colours can still be overridden', () => {
+  const light = mergeOptions(DEFAULT_OPTIONS, { theme: 'light' });
+  assert.equal(light.colors.background, THEMES.light.background);
+  const custom = mergeOptions(light, { colors: { up: '#123456' } });
+  assert.equal(custom.colors.up, '#123456');
+  assert.equal(custom.colors.background, THEMES.light.background);
+  assert.equal(mergeOptions(custom, { theme: 'dark' }).colors.up, THEMES.dark.up);
+  assert.deepEqual(Object.keys(THEMES.light).sort(), Object.keys(THEMES.dark).sort());
+});
+
+test('markers in view become dots, crowded ones are thinned, and bad ones are dropped', () => {
+  const e = engine(600);
+  const v = e.state.view, mid = (v.from + v.to) / 2;
+  E.setMarkers(e, [
+    { id: 'b', time: mid, label: 'Second' }, { id: 'a', time: mid - 30 * MIN, label: 'First' },
+    { id: 'c', time: mid + 1000, label: 'Too close to b' }, { id: 'old', time: v.from - 99 * MIN, label: 'Out of view' },
+    { id: 'bad', time: NaN, label: 'No time' },
+  ]);
+  const sc = E.scene(e, measure, 0);
+  assert.deepEqual(sc.markerHits.map((h) => h.marker.id), ['a', 'b']);
+  assert.equal(sc.cmds.filter((c) => c.k === 'circle').length, 4);
+});
+
+test('volume bars are drawn only when the data has volume', () => {
+  const bars = (e: E.Engine) => { const h = e.state.height - e.state.axisH; return E.scene(e, measure, 0).cmds.filter((c) => c.k === 'rect' && Math.abs(c.y + c.h - h) < 0.01 && c.h < h * 0.17).length; };
+  const withVol = engine(600);
+  const without = engine(600);
+  E.setHistory(without, history(600).map((c) => ({ ...c, volume: 0 })));
+  assert.ok(bars(withVol) > 10);
+  assert.equal(bars(without), 0);
+});
+
+test('the highest and lowest price in view are labelled', () => {
+  const e = engine(600);
+  const texts = E.scene(e, measure, 0).cmds.filter((c) => c.k === 'text').map((c) => (c as { text: string }).text);
+  const [a, b] = visibleRange(E.columns(e), MIN, e.state.view.from, e.state.view.to);
+  let hi = -Infinity, lo = Infinity;
+  for (let i = a; i < b; i++) { hi = Math.max(hi, e.store.high[i]!); lo = Math.min(lo, e.store.low[i]!); }
+  assert.ok(texts.some((t) => Number(t.replace(/,/g, '')) === hi));
+  assert.ok(texts.some((t) => Number(t.replace(/,/g, '')) === lo));
+});
+
+test('an easing price range is used for drawing while the fitted one is still reported', () => {
+  const e = engine(600);
+  const settled = E.scene(e, measure, 0);
+  const eased = E.scene(e, measure, 0, { price: { min: 0, max: 10_000 } });
+  assert.deepEqual(eased.target, settled.price);
+  assert.deepEqual(eased.price, { min: 0, max: 10_000 });
+});
+
+test('long labels are shortened to fit', () => {
+  const t = truncate('A very long headline about something', 100, 10, measure);
+  assert.ok(measure(t, 10) <= 100 && t.endsWith('\u2026'));
+  assert.equal(truncate('Short', 100, 10, measure), 'Short');
 });
