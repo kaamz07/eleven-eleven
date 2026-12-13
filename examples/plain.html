@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Eleven Eleven: plain HTML example</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="./examples.css">
 </head>
 <body>
@@ -75,13 +76,21 @@
       .finally(function () { clearTimeout(clock); });
   }
 
-  // After any drop (ours or the relay's), fetch the minutes we missed and let the chart repair itself.
-  var behind = false;
-  function repair() {
-    behind = false;
+  // The price source publishes each minute a little after it ends, so history is a minute or two
+  // behind the live prices. On the first live price, and after any drop (ours or the relay's),
+  // fetch the latest minutes and let the chart repair itself; once more 70 seconds later to
+  // pick up the minute that was not published yet.
+  var behind = true, again = 0;
+  function fill() {
     fetchHistory(120).then(function (recent) {
       if (!stopped) chart.update({ type: 'reconcile', candles: recent });
     }).catch(function () {});
+  }
+  function repair() {
+    behind = false;
+    fill();
+    clearTimeout(again);
+    again = setTimeout(fill, 70000);
   }
 
   function connectLive(reconnecting) {
@@ -115,6 +124,7 @@
   function stopFeed() {
     stopped = true;
     clearTimeout(retry);
+    clearTimeout(again);
     clearInterval(timer);
     if (socket) socket.close();
   }

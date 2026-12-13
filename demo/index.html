@@ -28,7 +28,10 @@
   </div>
 
   <div class="stage">
-    <div class="chart-wrap" id="chart-wrap"><div id="chart"></div></div>
+    <div class="chart-wrap" id="chart-wrap">
+      <div id="chart"></div>
+      <p class="tip" id="tip">Tap a candle to measure from there to now.</p>
+    </div>
 
     <aside class="panel" id="panel" hidden aria-label="Stress tests">
       <h2>Stress tests</h2>
@@ -61,6 +64,10 @@
       <div><dt>In memory</dt><dd id="r-stored">–</dd></div>
       <div><dt>Drawn</dt><dd id="r-drawn">–</dd></div>
     </dl>
+    <nav class="links" aria-label="More">
+      <a href="https://github.com/kaamz07/eleven-eleven">GitHub</a>
+      <a href="./examples/">Examples</a>
+    </nav>
     <button type="button" class="btn" id="panel-toggle" aria-expanded="false" aria-controls="panel">Stress tests</button>
   </footer>
 </main>

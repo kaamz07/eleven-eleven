@@ -42,6 +42,7 @@ const noticeText = $('notice-text');
 const panel = $('panel');
 const panelToggle = $<HTMLButtonElement>('panel-toggle');
 const testLog = $('test-log');
+const tip = $('tip');
 const countsBody = document.querySelector('#counts tbody') as HTMLElement;
 
 const feed = createFeed({ relayUrl: RELAY_URL });
@@ -50,6 +51,7 @@ let timeframe: Timeframe = '1m';
 let chartType: ChartType = 'candles';
 let chart: Chart;
 let offView: () => void = () => {};
+let offSince: () => void = () => {};
 let unsubscribe: () => void = () => {};
 
 let loadId = 0;            // goes up on every (re)load so late answers from an older load are thrown away
@@ -81,6 +83,8 @@ function mountChart(): void {
   offView = chart.on('view', (v) => {
     if (oldest !== undefined && v.from < oldest + (v.to - v.from) * 0.25) void loadOlder(2000);
   });
+  // The hint has done its job once a candle has been picked.
+  offSince = chart.on('since', (info) => { if (info) tip.hidden = true; });
   chart.update({ type: 'status', status: feedStatus });
 }
 
@@ -370,6 +374,7 @@ const TESTS: Record<string, () => Promise<void> | void> = {
   async recreate() {
     for (let i = 0; i < 10; i++) {
       offView();
+      offSince();
       chart.destroy();
       mountChart();
       chart.setHistory(seed);

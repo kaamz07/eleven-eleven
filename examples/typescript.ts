@@ -76,13 +76,22 @@ async function fetchHistory(count: number): Promise<Candle[]> {
   return body.candles;
 }
 
-// After any drop (ours or the relay's), fetch the minutes we missed and let the chart repair itself.
-let behind = false;
-function repair(): void {
-  behind = false;
+// The price source publishes each minute a little after it ends, so history is a minute or two
+// behind the live prices. On the first live price, and after any drop (ours or the relay's),
+// fetch the latest minutes and let the chart repair itself; once more 70 seconds later to
+// pick up the minute that was not published yet.
+let behind = true;
+let again: ReturnType<typeof setTimeout> | undefined;
+function fill(): void {
   fetchHistory(120)
     .then((recent) => { if (!stopped) chart.update({ type: 'reconcile', candles: recent }); })
     .catch(() => {});
+}
+function repair(): void {
+  behind = false;
+  fill();
+  clearTimeout(again);
+  again = setTimeout(fill, 70_000);
 }
 
 function connectLive(reconnecting: boolean): void {
@@ -150,6 +159,7 @@ window.addEventListener('pagehide', (e) => {
   if (e.persisted) return; // kept for the Back button: leave the chart running
   stopped = true;
   clearTimeout(retry);
+  clearTimeout(again);
   clearInterval(timer);
   socket?.close();
   for (const off of unsubscribe) off();
