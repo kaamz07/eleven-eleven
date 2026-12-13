@@ -588,6 +588,30 @@ renderTheme();
 
 // Keyboard shortcuts list: opens on hover or focus, and on a click for good measure.
 keysToggle.addEventListener('click', () => keysToggle.setAttribute('aria-expanded', String(keysToggle.getAttribute('aria-expanded') !== 'true')));
+
+// The "For AI agents" card: the MCP address to copy, and this chart as an agent reads it.
+const aiToggle = $<HTMLButtonElement>('ai-toggle');
+const MCP_URL = RELAY_URL + '/mcp';
+$('ai-mcp').textContent = MCP_URL;
+$('ai-json').textContent = JSON.stringify({ mcpServers: { 'eleven-eleven': { url: MCP_URL } } });
+function openAi(open: boolean): void {
+  aiToggle.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  const q = `${RELAY_URL}/agent?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}`;
+  $<HTMLAnchorElement>('ai-text').href = q + '&format=text';
+  $<HTMLAnchorElement>('ai-data').href = q;
+}
+aiToggle.addEventListener('click', () => openAi(aiToggle.getAttribute('aria-expanded') !== 'true'));
+document.addEventListener('pointerdown', (e) => { if (!$('ai').contains(e.target as Node)) openAi(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') openAi(false); });
+for (const b of Array.from($('ai-pop').querySelectorAll<HTMLButtonElement>('[data-copy]'))) {
+  b.addEventListener('click', () => {
+    void navigator.clipboard.writeText($(b.dataset.copy!).textContent ?? '').then(() => {
+      b.textContent = 'Copied';
+      setTimeout(() => { b.textContent = 'Copy'; }, 1400);
+    });
+  });
+}
 keysToggle.addEventListener('blur', () => keysToggle.setAttribute('aria-expanded', 'false'));
 
 const sized = new ResizeObserver(() => { if (chart) styleChart(); });

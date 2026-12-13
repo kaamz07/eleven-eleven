@@ -1,6 +1,6 @@
 # Eleven Eleven
 
-A small real-time price chart, written from scratch. No framework, no chart library, zero runtime dependencies. 17.0 KB gzipped.
+A small real-time price chart, written from scratch. No framework, no chart library, zero runtime dependencies. 17.1 KB gzipped.
 
 **Live demo:** https://eleven-eleven-tau.vercel.app (real prices from Twelve Data: crypto, forex, gold, stocks and ETFs)
 **For AI agents:** https://eleven-eleven-feed.mohamedkamil2000.workers.dev/agent?symbol=BTC/USD (the chart as data)
@@ -157,6 +157,8 @@ The same thing, as a [Model Context Protocol](https://modelcontextprotocol.io) s
 
 ```json
 { "mcpServers": { "eleven-eleven": { "url": "https://eleven-eleven-feed.mohamedkamil2000.workers.dev/mcp" } } }
+
+The demo has the same instructions behind the sparkle button in the dock ("For AI agents"), with copy buttons.
 ```
 
 | Tool | Returns |
@@ -195,7 +197,7 @@ npm run build     # prints the bundle size and fails over 30 KB gzipped
 | File | Raw | Gzipped |
 |---|---|---|
 | `dist/eleven-eleven.esm.js` | 43.9 KB | 16.8 KB |
-| `dist/eleven-eleven.js` (plain script) | 44.4 KB | 17.0 KB |
+| `dist/eleven-eleven.js` (plain script) | 44.4 KB | 17.1 KB |
 
 Budget: 30 KB gzipped.
 

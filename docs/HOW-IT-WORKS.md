@@ -410,7 +410,7 @@ The whole public interface is in the [README](../README.md#public-interface). Wo
 
 | | |
 |---|---|
-| Library size | 17.0 KB gzipped (budget 30 KB) |
+| Library size | 17.1 KB gzipped (budget 30 KB) |
 | Runtime dependencies | 0 |
 | Tests | 61, in plain Node |
 | Candles in memory | 20,000 by default, fixed |

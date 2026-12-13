@@ -81,13 +81,35 @@ svg .fill { fill: currentColor; stroke: none; }
 .readout { position: absolute; left: 20px; bottom: calc(env(safe-area-inset-bottom) + 25px); font: 11px/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .readout .short { display: none; }
 .dock { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 10px); transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: 16px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); }
-.dock > button, .dock > a, .keys > button { position: relative; width: 40px; height: 38px; border-radius: 11px; display: grid; place-items: center; color: var(--muted); text-decoration: none; transition: color 160ms ease-out, background-color 160ms ease-out, transform 120ms ease-out; }
-@media (hover: hover) { .dock > button:hover, .dock > a:hover, .keys > button:hover { color: var(--text); background: var(--raise-2); } }
-.dock > button:active, .dock > a:active, .keys > button:active { transform: scale(0.92); }
+.dock > button, .dock > a, .keys > button, .ai > button { position: relative; width: 40px; height: 38px; border-radius: 11px; display: grid; place-items: center; color: var(--muted); text-decoration: none; transition: color 160ms ease-out, background-color 160ms ease-out, transform 120ms ease-out; }
+@media (hover: hover) { .dock > button:hover, .dock > a:hover, .keys > button:hover, .ai > button:hover { color: var(--text); background: var(--raise-2); } }
+.dock > button:active, .dock > a:active, .keys > button:active, .ai > button:active { transform: scale(0.92); }
 .dock [aria-pressed="true"], .dock [aria-expanded="true"] { color: var(--on-accent); background: var(--accent); }
 .dock [aria-pressed="true"]:hover, .dock [aria-expanded="true"]:hover { color: var(--on-accent); background: var(--accent); }
 .dock .sep { width: 1px; height: 20px; margin: 0 5px; background: var(--line); }
-.keys { position: relative; display: block; }
+.keys, .ai { position: relative; display: block; }
+[aria-expanded="true"][data-tip]::after { display: none; }
+
+/* The "For AI agents" card that opens above its dock button. */
+.ai-pop { position: absolute; left: 50%; bottom: calc(100% + 12px); width: 380px; transform: translate(-50%, 6px); opacity: 0; visibility: hidden; padding: 16px; border-radius: 16px; background: var(--raise-2); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); transition: opacity 160ms ease-out, transform 160ms ease-out, visibility 0s linear 160ms; z-index: 6; }
+.ai > [aria-expanded="true"] + .ai-pop { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+.ai-pop h2 { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; margin-bottom: 4px; }
+.ai-pop h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 14px 0 6px; }
+.ai-pop p { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.ai-pop .ai-hint { margin-top: 6px; font-size: 12px; }
+.ai-pop code { font: 11.5px/1.5 var(--mono); color: var(--text); }
+.ai-row { display: flex; align-items: center; gap: 8px; padding: 7px 7px 7px 10px; border-radius: 10px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); }
+.ai-row code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+.ai-row button { flex: none; padding: 4px 10px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; transition: transform 120ms ease-out; }
+.ai-row button:active { transform: scale(0.94); }
+.ai-links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.ai-links a { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 720px) {
+  .ai { position: static; }
+  .ai > button { width: 44px; height: 40px; }
+  .ai-pop { left: 0; right: 0; width: auto; transform: translateY(6px); }
+  .ai > [aria-expanded="true"] + .ai-pop { transform: none; }
+}
 
 /* Tooltips: the label of an icon button, shown on hover or keyboard focus. */
 [data-tip]::after, .pop { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translate(-50%, 4px); opacity: 0; visibility: hidden; pointer-events: none; padding: 5px 9px; border-radius: 8px; background: var(--raise-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); font-size: 12px; font-weight: 500; white-space: nowrap; transition: opacity 150ms ease-out, transform 150ms ease-out, visibility 0s linear 150ms; }
