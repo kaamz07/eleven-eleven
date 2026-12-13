@@ -167,6 +167,6 @@ Budget: 30 KB gzipped.
 
 ## More
 
-[DECISIONS.md](DECISIONS.md) · [RESEARCH.md](RESEARCH.md) · [docs/UPDATE_RULES.md](docs/UPDATE_RULES.md) · [docs/PORTING.md](docs/PORTING.md) · [DEFENCE.md](DEFENCE.md) · [VIDEO.md](VIDEO.md)
+[DECISIONS.md](DECISIONS.md) · [RESEARCH.md](RESEARCH.md) · [docs/UPDATE_RULES.md](docs/UPDATE_RULES.md) · [docs/PORTING.md](docs/PORTING.md)
 
 MIT licence.
