@@ -289,7 +289,9 @@ const TESTS: Record<string, () => Promise<void> | void> = {
     let price = t.price;
     let sent = 0;
     const start = performance.now();
+    const id = loadId;
     await frames(10_000, (elapsed) => {
+      if (id !== loadId) return; // real data was reloaded: stop sending test prices
       const due = Math.floor((elapsed / 1000) * perSecond);
       for (; sent < due; sent++) {
         price = wobble(price, 0.0001);
@@ -297,6 +299,7 @@ const TESTS: Record<string, () => Promise<void> | void> = {
       }
       if (sent % 20 === 0) say(`Sending test prices at ${Math.round(perSecond)} per second: ${sent} so far.`);
     });
+    if (id !== loadId) return;
     const secs = (performance.now() - start) / 1000;
     say(`Sent ${sent} test prices in ${secs.toFixed(0)} seconds (${Math.round(sent / secs)} per second, 10 times the live rate). ${summary(tally)}`);
   },
