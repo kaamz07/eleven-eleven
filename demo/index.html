@@ -3,11 +3,67 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
 <title>Eleven Eleven: a lean real-time chart</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<main id="app"><div id="chart"></div></main>
+<main id="app">
+  <header class="bar top">
+    <h1 class="brand">Eleven Eleven</h1>
+    <div class="seg" id="symbols" role="group" aria-label="Symbol"></div>
+    <div class="seg" id="timeframes" role="group" aria-label="Candle length"></div>
+    <div class="seg" id="types" role="group" aria-label="Chart type"></div>
+    <p class="status" id="status" role="status" aria-live="polite">
+      <span class="dot" id="status-dot"></span>
+      <span id="status-text">Connecting</span>
+      <span class="price" id="status-price"></span>
+    </p>
+  </header>
+
+  <div class="notice" id="notice" hidden>
+    <span id="notice-text"></span>
+    <button type="button" class="btn accent" id="notice-reload">Reload real data</button>
+  </div>
+
+  <div class="stage">
+    <div class="chart-wrap" id="chart-wrap"><div id="chart"></div></div>
+
+    <aside class="panel" id="panel" hidden aria-label="Stress tests">
+      <h2>Stress tests</h2>
+      <p class="hint">These buttons send <strong>made-up test events</strong> into the chart to prove it copes. The prices on the chart are real until you press one. "Reload real data" puts a clean chart back.</p>
+      <div class="tests" id="tests">
+        <button type="button" class="btn" data-test="duplicates" title="Sends the latest real price again, 50 times">Send duplicates</button>
+        <button type="button" class="btn" data-test="late" title="Sends 20 test prices stamped 1 to 20 minutes ago, and one stamped 60 days ago">Send late prices</button>
+        <button type="button" class="btn" data-test="drop" title="Closes the live connection, waits 20 seconds, reconnects and fills the hole from the server">Drop connection for 20 s</button>
+        <button type="button" class="btn" data-test="skip" title="Sends one test price stamped 6 minutes ahead, leaving 5 empty minutes">Skip 5 minutes</button>
+        <button type="button" class="btn" data-test="burst" title="Adds test prices at 10 times the current live rate, for 10 seconds">10x rate for 10 s</button>
+        <button type="button" class="btn" data-test="resize" title="Changes the chart's size on every frame for 3 seconds">Resize rapidly</button>
+        <button type="button" class="btn" data-test="timeframes" title="Switches candle length about 16 times a second for 3 seconds">Switch timeframes rapidly</button>
+        <button type="button" class="btn" data-test="recreate" title="Removes the chart and builds a new one, 10 times, then reloads real data">Destroy and recreate</button>
+      </div>
+      <p class="log" id="test-log" role="status" aria-live="polite">Nothing sent yet.</p>
+
+      <h3>What the update rules did</h3>
+      <table class="counts" id="counts">
+        <thead><tr><th scope="col">Result</th><th scope="col">Real</th><th scope="col">Test</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button type="button" class="btn accent wide" id="reload">Reload real data</button>
+    </aside>
+  </div>
+
+  <footer class="bar bottom">
+    <dl class="readout" aria-label="Chart performance">
+      <div><dt>Frames / s</dt><dd id="r-fps">–</dd></div>
+      <div><dt>Draw time</dt><dd id="r-draw">–</dd></div>
+      <div><dt>In memory</dt><dd id="r-stored">–</dd></div>
+      <div><dt>Drawn</dt><dd id="r-drawn">–</dd></div>
+    </dl>
+    <button type="button" class="btn" id="panel-toggle" aria-expanded="false" aria-controls="panel">Stress tests</button>
+  </footer>
+</main>
 <script type="module" src="./demo/main.js"></script>
 </body>
 </html>
