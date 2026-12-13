@@ -103,6 +103,9 @@ export interface ChartColors {
   /** Crosshair label box and its text. */
   labelBg: string;
   labelText: string;
+  /** "Since here": tint over the measured span, and the panel behind its numbers. */
+  sinceFill: string;
+  panel: string;
 }
 
 export interface ChartOptions {
@@ -143,6 +146,8 @@ export interface ChartEvents {
   view: ViewRange & { timeframe: Timeframe; atLiveEdge: boolean };
   gap: Gap;
   status: { status: FeedStatus };
+  /** "Since here" numbers changed, or null when the anchor was cleared. */
+  since: SinceInfo | null;
 }
 
 /** Live numbers for a stats readout. Reading them costs nothing and causes no drawing. */
@@ -160,4 +165,28 @@ export interface ChartStats {
   outcomes: Record<string, number>;
   /** Candles dropped from the old end to respect the cap. */
   evicted: number;
+}
+
+/** "Since here": what happened from the open of a chosen candle until now. */
+export interface SinceInfo {
+  /** Start time of the first candle counted. */
+  time: number;
+  /** Price at the start (that candle's open) and now. */
+  from: number;
+  to: number;
+  change: number;
+  changePct: number;
+  high: number;
+  low: number;
+  highTime: number;
+  lowTime: number;
+  /** Average of the closing prices. */
+  average: number;
+  /** Total volume. Zero when the feed has none. */
+  volume: number;
+  candles: number;
+  durationMs: number;
+  /** Stretches of missing data inside the span, and how long they add up to. */
+  gaps: number;
+  missingMs: number;
 }

@@ -57,7 +57,7 @@ function reasonFor(f: FeedState, from: number, to: number): Gap['reason'] {
     if (f.disconnects[i]! < to && f.disconnects[i + 1]! + f.baseMs > from) return 'disconnect';
   }
   if (f.disconnectedAt && f.disconnectedAt < to) return 'disconnect';
-  if (f.liveSince && to > f.liveSince) return 'feed-gap';
+  if (f.liveSince && to >= f.liveSince) return 'feed-gap';
   return 'history-gap';
 }
 

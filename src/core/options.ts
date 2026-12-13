@@ -24,6 +24,8 @@ export const DEFAULT_OPTIONS: ChartOptions = {
     onAccent: '#0b0d10',
     labelBg: '#2a313b',
     labelText: '#e8ebef',
+    sinceFill: 'rgba(245,184,61,0.05)',
+    panel: 'rgba(18,22,28,0.92)',
   },
 };
 

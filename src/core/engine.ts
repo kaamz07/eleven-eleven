@@ -7,6 +7,8 @@ import { type FeedState, applyCandle, applyTick, createFeedState, gapsBetween, n
 import { type Columns, aggregate } from './timeframe.ts';
 import * as S from './state.ts';
 import { type Scene, buildScene } from './scene.ts';
+import { since } from './since.ts';
+import type { SinceInfo } from './types.ts';
 
 export interface Engine {
   options: ChartOptions;
@@ -15,6 +17,7 @@ export interface Engine {
   state: S.ViewState;
   /** Larger candles, rebuilt only when the data or timeframe changed. */
   cache: { version: number; tf: Timeframe; cols: Columns } | null;
+  sinceCache: { version: number; anchor: number; info: SinceInfo | null } | null;
 }
 
 export function createEngine(options: ChartOptions): Engine {
@@ -23,7 +26,7 @@ export function createEngine(options: ChartOptions): Engine {
     options, store,
     feed: createFeedState(store, options.baseIntervalMs),
     state: S.createState(options.timeframe, options.type),
-    cache: null,
+    cache: null, sinceCache: null,
   };
 }
 
@@ -91,11 +94,40 @@ export function setView(e: Engine, v: ViewRange): void {
   e.state = S.setView(e.state, v, extent(e));
 }
 
+/** "Since here" numbers for the chosen candle, or null. Recomputed only when data changed. */
+export function sinceInfo(e: Engine): SinceInfo | null {
+  const a = e.state.anchor;
+  if (a === null) return null;
+  const c = e.sinceCache;
+  if (c && c.version === e.store.version && c.anchor === a) return c.info;
+  const info = since(e.store, e.options.baseIntervalMs, a);
+  e.sinceCache = { version: e.store.version, anchor: a, info };
+  return info;
+}
+
+/** Choose the candle under a time (at the current timeframe), or clear with null. */
+export function setAnchor(e: Engine, time: number | null): void {
+  if (time !== null) {
+    const tf = tfMs(e), s = e.store;
+    if (!s.length) return;
+    time = Math.min(Math.max(Math.floor(time / tf) * tf, s.time[0]!), s.time[s.length - 1]!);
+  }
+  e.state = S.setAnchor(e.state, time);
+}
+
 export function scene(e: Engine, measure: (t: string, size: number, bold?: boolean) => number, tzOffsetMs: number, liveClose?: number): Scene {
   const tf = tfMs(e);
   return buildScene({
     state: e.state, cols: columns(e), tfMs: tf, baseMs: e.options.baseIntervalMs, options: e.options,
     tzOffsetMs, gaps: gapsBetween(e.feed, e.state.view.from - tf, e.state.view.to + tf), measure, liveClose,
     atLive: S.atLiveEdge(e.state, extent(e)),
+    since: liveSince(sinceInfo(e), liveClose),
   });
+}
+
+/** While the newest price eases on screen, the "since here" numbers ease with it. */
+function liveSince(info: SinceInfo | null, liveClose?: number): SinceInfo | null {
+  if (!info || liveClose === undefined) return info;
+  const change = liveClose - info.from;
+  return { ...info, to: liveClose, change, changePct: info.from ? (change / info.from) * 100 : 0 };
 }

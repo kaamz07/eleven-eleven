@@ -1,0 +1,384 @@
+// The chart's logic, tested in plain Node. No browser, no canvas.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createStore, setAll, prepend, candleAt } from '../src/core/store.ts';
+import { createFeedState, applyTick, applyCandle, reconcile, noteStatus, gapsBetween } from '../src/core/rules.ts';
+import { aggregate, visibleRange, nearestIndex } from '../src/core/timeframe.ts';
+import { timeToX, xToTime, priceToY, yToPrice, fitPrice, niceStep, priceTicks, zoomView, panView, momentumStep } from '../src/core/scale.ts';
+import { since } from '../src/core/since.ts';
+import * as E from '../src/core/engine.ts';
+import * as S from '../src/core/state.ts';
+import { DEFAULT_OPTIONS } from '../src/core/options.ts';
+import type { Candle } from '../src/core/types.ts';
+
+const MIN = 60_000;
+const T0 = 1_800_000_000_000 - (1_800_000_000_000 % (24 * 60 * MIN));
+const candle = (i: number, p = 100 + i): Candle => ({ time: T0 + i * MIN, open: p, high: p + 2, low: p - 2, close: p + 1, volume: 10 });
+const history = (n: number) => Array.from({ length: n }, (_, i) => candle(i));
+const feed = (n = 10, cap = 1000) => {
+  const store = createStore(cap);
+  setAll(store, history(n), MIN);
+  return createFeedState(store, MIN);
+};
+
+// ---------- update rules ----------
+
+test('a price goes into the candle whose minute contains it', () => {
+  const f = feed();
+  const r = applyTick(f, T0 + 9 * MIN + 30_000, 111);
+  assert.equal(r.outcome, 'applied');
+  assert.equal(r.candleTime, T0 + 9 * MIN);
+  assert.equal(f.store.close[9], 111);
+  assert.equal(f.store.length, 10);
+});
+
+test('a price in a new minute starts a new candle', () => {
+  const f = feed();
+  assert.equal(applyTick(f, T0 + 10 * MIN + 1, 120).outcome, 'applied');
+  assert.deepEqual(candleAt(f.store, 10), { time: T0 + 10 * MIN, open: 120, high: 120, low: 120, close: 120, volume: 0 });
+});
+
+test('the exact same price event twice is ignored the second time', () => {
+  const f = feed();
+  applyTick(f, T0 + 9 * MIN + 5000, 111);
+  const before = f.store.version;
+  assert.equal(applyTick(f, T0 + 9 * MIN + 5000, 111).outcome, 'ignored-duplicate');
+  assert.equal(f.store.version, before, 'nothing changed, so nothing redraws');
+});
+
+test('a late price can widen high and low but never changes the close', () => {
+  const f = feed();
+  applyTick(f, T0 + 9 * MIN + 40_000, 111);
+  const r = applyTick(f, T0 + 9 * MIN + 10_000, 150); // older than the price above
+  assert.equal(r.outcome, 'merged');
+  assert.equal(f.store.high[9], 150);
+  assert.equal(f.store.close[9], 111);
+  applyTick(f, T0 + 9 * MIN + 12_000, 50);
+  assert.equal(f.store.low[9], 50);
+  assert.equal(f.store.close[9], 111);
+});
+
+test('a late price for an older candle is merged there, not into the newest', () => {
+  const f = feed();
+  applyTick(f, T0 + 10 * MIN, 120);
+  const r = applyTick(f, T0 + 5 * MIN + 30_000, 500);
+  assert.equal(r.outcome, 'merged');
+  assert.equal(f.store.high[5], 500);
+  assert.equal(f.store.close[10], 120);
+});
+
+test('a price older than everything we keep is dropped and counted', () => {
+  const f = feed();
+  assert.equal(applyTick(f, T0 - 60 * MIN, 90).outcome, 'dropped-too-old');
+  assert.equal(f.counts['dropped-too-old'], 1);
+  assert.equal(f.store.length, 10);
+});
+
+test('nonsense is rejected', () => {
+  const f = feed();
+  for (const p of [NaN, Infinity, 0, -5]) assert.equal(applyTick(f, T0 + 9 * MIN, p).outcome, 'ignored-invalid');
+  assert.equal(applyTick(f, NaN, 100).outcome, 'ignored-invalid');
+  assert.equal(applyCandle(f, { time: T0, open: 1, high: 0, low: 2, close: 1 }).outcome, 'ignored-invalid');
+});
+
+test('missing minutes are recorded as a gap, never filled with invented candles', () => {
+  const f = feed();
+  const r = applyTick(f, T0 + 15 * MIN + 2000, 130);
+  assert.equal(r.outcome, 'gap-opened');
+  assert.deepEqual(r.gap, { from: T0 + 10 * MIN, to: T0 + 15 * MIN, missing: 5, reason: 'feed-gap' });
+  assert.equal(f.store.length, 11, 'only the one real candle was added');
+});
+
+test('a gap during a disconnect says so', () => {
+  const f = feed();
+  noteStatus(f, false, T0 + 10 * MIN + 5000);
+  noteStatus(f, true, T0 + 12 * MIN + 5000);
+  const r = applyTick(f, T0 + 13 * MIN, 130);
+  assert.equal(r.gap?.reason, 'disconnect');
+  assert.equal(r.gap?.missing, 3);
+});
+
+test('a late price inside a gap fills that minute and shrinks the gap', () => {
+  const f = feed();
+  applyTick(f, T0 + 15 * MIN, 130);
+  assert.equal(applyTick(f, T0 + 12 * MIN + 1000, 125).outcome, 'merged');
+  const gaps = gapsBetween(f, T0, T0 + 20 * MIN);
+  assert.deepEqual(gaps.map((g) => g.missing), [2, 2]);
+});
+
+test('after a reconnect, server history replaces locally built candles', () => {
+  const f = feed();
+  applyTick(f, T0 + 10 * MIN, 120);
+  applyTick(f, T0 + 14 * MIN, 140); // gap of 3
+  const fresh = [10, 11, 12, 13].map((i) => candle(i, 200 + i));
+  const r = reconcile(f, fresh);
+  assert.equal(r.outcome, 'reconciled');
+  assert.equal(r.replaced, 4);
+  assert.equal(f.store.open[10], 210, 'the server candle won over the local one');
+  assert.equal(gapsBetween(f, T0, T0 + 20 * MIN).length, 0, 'the gap is closed by real data');
+  assert.equal(f.store.close[14], 140, 'the newest live candle is untouched');
+});
+
+test('reconcile keeps the live close of the candle still being formed', () => {
+  const f = feed();
+  applyTick(f, T0 + 10 * MIN + 50_000, 175);
+  reconcile(f, [candle(9), { time: T0 + 10 * MIN, open: 110, high: 160, low: 105, close: 150, volume: 4 }]);
+  const c = candleAt(f.store, 10);
+  assert.equal(c.open, 110);
+  assert.equal(c.close, 175);
+  assert.equal(c.high, 175);
+  assert.equal(c.low, 105);
+});
+
+test('a repeated whole candle is a duplicate; a changed one is applied', () => {
+  const f = feed();
+  assert.equal(applyCandle(f, candle(9)).outcome, 'ignored-duplicate');
+  assert.equal(applyCandle(f, { ...candle(9), close: 300, high: 300 }).outcome, 'applied');
+  assert.equal(applyCandle(f, { ...candle(3), close: 99.5 }).outcome, 'merged');
+});
+
+test('every event gets counted under exactly one outcome', () => {
+  const f = feed();
+  applyTick(f, T0 + 9 * MIN + 1, 100); applyTick(f, T0 + 9 * MIN + 1, 100);
+  applyTick(f, T0 - MIN, 100); applyTick(f, T0 + 20 * MIN, 100); applyTick(f, T0 + 2 * MIN, 100);
+  const total = Object.values(f.counts).reduce((a, b) => a + b, 0);
+  assert.equal(total, 5);
+  assert.deepEqual(f.counts, { 'applied': 1, 'ignored-duplicate': 1, 'dropped-too-old': 1, 'gap-opened': 1, 'merged': 1 });
+});
+
+// ---------- memory cap ----------
+
+test('memory is capped: the oldest candles are dropped first', () => {
+  const store = createStore(100);
+  const f = createFeedState(store, MIN);
+  for (let i = 0; i < 5000; i++) applyTick(f, T0 + i * MIN, 100 + (i % 7));
+  assert.equal(store.length, 100);
+  assert.equal(store.time.length, 100, 'the columns never grow');
+  assert.equal(store.time[0], T0 + 4900 * MIN);
+  assert.equal(store.evicted, 4900);
+});
+
+test('loading more history than the cap keeps the newest', () => {
+  const store = createStore(50);
+  setAll(store, history(500), MIN);
+  assert.equal(store.length, 50);
+  assert.equal(store.time[49], T0 + 499 * MIN);
+});
+
+test('history is cleaned: sorted, de-duplicated, bad rows removed', () => {
+  const store = createStore(100);
+  setAll(store, [candle(3), candle(1), candle(3, 500), { time: NaN, open: 1, high: 1, low: 1, close: 1 }, candle(2)], MIN);
+  assert.deepEqual(Array.from(store.time.subarray(0, store.length)), [1, 2, 3].map((i) => T0 + i * MIN));
+});
+
+test('older history can be added on the left without touching newer candles', () => {
+  const store = createStore(100);
+  setAll(store, history(10).slice(5), MIN);
+  const added = prepend(store, history(7), MIN);
+  assert.equal(added, 5);
+  assert.equal(store.length, 10);
+  assert.equal(store.time[0], T0);
+});
+
+// ---------- timeframes ----------
+
+test('five one-minute candles make one five-minute candle', () => {
+  const store = createStore(100);
+  setAll(store, history(10), MIN);
+  const a = aggregate(store, 5 * MIN);
+  assert.equal(a.length, 2);
+  assert.equal(a.time[0], T0);
+  assert.equal(a.open[0], 100);
+  assert.equal(a.close[0], 105);
+  assert.equal(a.high[0], 106);
+  assert.equal(a.low[0], 98);
+  assert.equal(a.volume[0], 50);
+  assert.equal(a.count[0], 5);
+});
+
+test('larger candles keep gaps: an empty stretch makes no candle', () => {
+  const store = createStore(100);
+  setAll(store, [...history(5), ...history(25).slice(20)], MIN);
+  const a = aggregate(store, 5 * MIN);
+  assert.deepEqual(Array.from({ length: a.length }, (_, i) => a.time[i]), [T0, T0 + 20 * MIN]);
+});
+
+test('a partly filled larger candle says how many small candles it holds', () => {
+  const store = createStore(100);
+  setAll(store, history(7), MIN);
+  const a = aggregate(store, 5 * MIN);
+  assert.equal(a.count[1], 2);
+});
+
+test('only candles in view are picked, by binary search', () => {
+  const store = createStore(20000);
+  setAll(store, history(10000), MIN);
+  const cols = aggregate(store, MIN);
+  const [a, b] = visibleRange(cols, MIN, T0 + 5000 * MIN, T0 + 5100 * MIN);
+  assert.ok(b - a <= 102 && b - a >= 100);
+  assert.equal(nearestIndex(cols, MIN, T0 + 77 * MIN + 30_000), 77);
+});
+
+// ---------- scales ----------
+
+test('time and price map to pixels and back', () => {
+  const view = { from: T0, to: T0 + 100 * MIN }, range = { min: 90, max: 110 };
+  for (const t of [T0, T0 + 33 * MIN, T0 + 100 * MIN]) assert.ok(Math.abs(xToTime(timeToX(t, view, 10, 800), view, 10, 800) - t) < 1e-3);
+  for (const p of [90, 101.37, 110]) assert.ok(Math.abs(yToPrice(priceToY(p, range, 5, 400), range, 5, 400) - p) < 1e-9);
+  assert.equal(priceToY(110, range, 5, 400), 5, 'higher prices are higher on screen');
+});
+
+test('price range fits the visible candles with a little room', () => {
+  const store = createStore(100);
+  setAll(store, history(10), MIN);
+  const r = fitPrice(aggregate(store, MIN), 2, 5)!;
+  assert.ok(r.min < 100 && r.min > 95);
+  assert.ok(r.max > 106 && r.max < 111);
+  assert.equal(fitPrice(aggregate(store, MIN), 3, 3), null);
+});
+
+test('axis steps are round numbers', () => {
+  assert.deepEqual([0.013, 0.3, 4, 70, 1234].map(niceStep), [0.02, 0.5, 5, 100, 2000]);
+  const { ticks, step } = priceTicks({ min: 48_112, max: 48_705 }, 8);
+  assert.equal(step, 100);
+  assert.deepEqual(ticks, [48_200, 48_300, 48_400, 48_500, 48_600, 48_700]);
+});
+
+test('zoom keeps the point under the pointer still; pan and zoom respect limits', () => {
+  const lim = { minSpan: 10 * MIN, maxSpan: 1000 * MIN, minFrom: T0, maxTo: T0 + 2000 * MIN };
+  const view = { from: T0 + 100 * MIN, to: T0 + 200 * MIN };
+  const anchor = T0 + 130 * MIN;
+  const z = zoomView(view, anchor, 0.5, lim);
+  assert.equal(z.to - z.from, 50 * MIN);
+  assert.ok(Math.abs((anchor - z.from) / (z.to - z.from) - 0.3) < 1e-9);
+  assert.equal(zoomView(view, anchor, 0.0001, lim).to - zoomView(view, anchor, 0.0001, lim).from, lim.minSpan);
+  assert.equal(panView(view, -1e12, lim).from, T0);
+  assert.equal(panView(view, 1e12, lim).to, lim.maxTo);
+});
+
+test('a flick glides and then comes to rest', () => {
+  let v = 2, travelled = 0, steps = 0;
+  while (v !== 0 && steps < 1000) { const s = momentumStep(v, 16); v = s.velocity; travelled += s.distance; steps++; }
+  assert.ok(steps < 200, 'it stops');
+  assert.ok(travelled > 100 && travelled < 1000);
+});
+
+// ---------- view state ----------
+
+const engine = (n = 600) => {
+  const e = E.createEngine({ ...DEFAULT_OPTIONS, maxCandles: 5000 });
+  e.state = S.resize(e.state, 1000, 500, null);
+  E.setHistory(e, history(n));
+  return e;
+};
+
+test('the first view shows the newest candles and follows live', () => {
+  const e = engine();
+  assert.ok(e.state.follow);
+  assert.ok(e.state.view.to > T0 + 600 * MIN && e.state.view.from > T0);
+});
+
+test('while following, a new candle slides the view; while looking at history it does not', () => {
+  const e = engine();
+  const span = e.state.view.to - e.state.view.from;
+  E.update(e, { type: 'tick', time: T0 + 600 * MIN, price: 700 }, 0);
+  assert.equal(e.state.view.to - e.state.view.from, span);
+  const to = e.state.view.to;
+  e.state = S.panBy(e.state, 400, E.extent(e));
+  assert.equal(e.state.follow, false);
+  const parked = e.state.view;
+  E.update(e, { type: 'tick', time: T0 + 601 * MIN, price: 701 }, 0);
+  assert.deepEqual(e.state.view, parked, 'no layout jump while reading history');
+  e.state = S.goLive(e.state, E.extent(e));
+  assert.ok(e.state.follow && e.state.view.to > to);
+});
+
+test('switching timeframe keeps the same moment in the middle and the same number of candles', () => {
+  const e = engine(3000);
+  e.state = S.panBy(e.state, 3000, E.extent(e));
+  const mid = (e.state.view.from + e.state.view.to) / 2;
+  const candles = (e.state.view.to - e.state.view.from) / MIN;
+  E.setTimeframe(e, '5m');
+  assert.ok(Math.abs((e.state.view.from + e.state.view.to) / 2 - mid) < 1);
+  assert.ok(Math.abs((e.state.view.to - e.state.view.from) / (5 * MIN) - candles) < 1e-6);
+  E.setTimeframe(e, '1m');
+  assert.ok(Math.abs((e.state.view.from + e.state.view.to) / 2 - mid) < 1);
+});
+
+test('resizing keeps candle width and the right edge', () => {
+  const e = engine();
+  const before = e.state.view, pxPerMs = S.plotRect(e.state).w / (before.to - before.from);
+  e.state = S.resize(e.state, 500, 300, E.extent(e));
+  assert.equal(e.state.view.to, before.to);
+  assert.ok(Math.abs(S.plotRect(e.state).w / (e.state.view.to - e.state.view.from) - pxPerMs) < 1e-12);
+});
+
+// ---------- the scene ----------
+
+const measure = (t: string, size: number) => t.length * size * 0.6;
+
+test('the scene only contains candles in view', () => {
+  const e = engine(5000);
+  const sc = E.scene(e, measure, 0);
+  assert.ok(sc.drawn > 50 && sc.drawn < 200, `drew ${sc.drawn} of 5000`);
+  assert.ok(sc.cmds.length < 1000);
+});
+
+test('a gap is drawn as a labelled band and the line is not joined across it', () => {
+  const e = engine(100);
+  E.update(e, { type: 'tick', time: T0 + 130 * MIN, price: 205 }, 0);
+  e.state = { ...e.state, type: 'line' };
+  const sc = E.scene(e, measure, 0);
+  const label = sc.cmds.find((c) => c.k === 'text' && c.text.startsWith('No data'));
+  assert.ok(label, 'the band says why it is empty');
+  assert.match((label as { text: string }).text, /30 min/);
+  const lines = sc.cmds.filter((c) => c.k === 'path' && c.stroke);
+  const gapX1 = timeToX(T0 + 100 * MIN, e.state.view, 0, S.plotRect(e.state).w);
+  for (const l of lines) {
+    const pts = (l as { pts: number[] }).pts;
+    const xs = pts.filter((_, i) => i % 2 === 0);
+    assert.ok(Math.max(...xs) <= gapX1 || Math.min(...xs) >= gapX1, 'no line segment crosses the gap');
+  }
+});
+
+// ---------- since here ----------
+
+test('since here: change, high, low, average and volume from the chosen candle to now', () => {
+  const store = createStore(100);
+  setAll(store, history(10), MIN);
+  const s = since(store, MIN, T0 + 4 * MIN)!;
+  assert.equal(s.from, 104);
+  assert.equal(s.to, 110);
+  assert.equal(s.change, 6);
+  assert.ok(Math.abs(s.changePct - (6 / 104) * 100) < 1e-9);
+  assert.equal(s.high, 111);
+  assert.equal(s.low, 102);
+  assert.equal(s.average, (105 + 106 + 107 + 108 + 109 + 110) / 6);
+  assert.equal(s.volume, 60);
+  assert.equal(s.candles, 6);
+  assert.equal(s.gaps, 0);
+});
+
+test('since here updates with live prices and counts gaps inside its span', () => {
+  const e = engine(10);
+  E.setAnchor(e, T0 + 4 * MIN + 20_000);
+  assert.equal(E.sinceInfo(e)!.time, T0 + 4 * MIN);
+  E.update(e, { type: 'tick', time: T0 + 9 * MIN + 30_000, price: 150 }, 0);
+  assert.equal(E.sinceInfo(e)!.to, 150);
+  assert.equal(E.sinceInfo(e)!.high, 150);
+  E.update(e, { type: 'tick', time: T0 + 13 * MIN, price: 90 }, 0);
+  const s = E.sinceInfo(e)!;
+  assert.equal(s.gaps, 1);
+  assert.equal(s.missingMs, 3 * MIN);
+  assert.equal(s.low, 90);
+  E.setAnchor(e, null);
+  assert.equal(E.sinceInfo(e), null);
+});
+
+test('since here measures from the same moment at any timeframe', () => {
+  const e = engine(100);
+  E.setAnchor(e, T0 + 50 * MIN);
+  const a = E.sinceInfo(e)!;
+  E.setTimeframe(e, '5m');
+  assert.deepEqual(E.sinceInfo(e), a);
+});

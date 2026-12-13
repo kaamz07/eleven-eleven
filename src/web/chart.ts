@@ -1,12 +1,12 @@
 // The browser part: owns the canvas, listens to pointer, wheel and touch, watches for
 // size changes, and redraws once per frame only when something changed.
 import type {
-  Candle, ChartEvents, ChartOptions, ChartStats, Timeframe, UpdateEvent, UpdateResult, ViewRange,
+  Candle, ChartEvents, ChartOptions, ChartStats, SinceInfo, Timeframe, UpdateEvent, UpdateResult, ViewRange,
 } from '../core/types.ts';
 import { DEFAULT_OPTIONS, mergeOptions } from '../core/options.ts';
 import * as E from '../core/engine.ts';
 import * as S from '../core/state.ts';
-import { momentumStep } from '../core/scale.ts';
+import { momentumStep, xToTime } from '../core/scale.ts';
 import { type Scene, inRect } from '../core/scene.ts';
 import { createCanvasPainter } from '../render/canvas.ts';
 import { play } from '../render/play.ts';
@@ -29,6 +29,10 @@ export interface Chart {
   /** Jump to the newest candle and follow it. */
   goLive(): void;
   getStats(): ChartStats;
+  /** "Since here": measure from the candle at this time until now. Pass null to clear. A tap on a candle does the same. */
+  setAnchor(time: number | null): void;
+  /** The current "since here" numbers, or null. */
+  getSince(): SinceInfo | null;
   /** Listen for an event. Returns a function that stops listening. */
   on<K extends keyof ChartEvents>(name: K, handler: (payload: ChartEvents[K]) => void): () => void;
   /** Remove everything the chart added: canvas, listeners, observers, pending frames. */
@@ -62,7 +66,7 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
   let easeFrom = NaN, easeTo = NaN, easeStart = 0, easeTime = -1;
   // Glide after a flick, in pixels per ms.
   let velocity = 0, glideAt = 0;
-  let lastView = '', lastHover = '';
+  let lastView = '', lastHover = '', lastSince = '';
 
   const tz = () => (engine.options.tzOffsetMinutes ?? -new Date().getTimezoneOffset()) * 60_000;
   const invalidate = () => {
@@ -116,6 +120,9 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
       lastView = key;
       emit('view', { from: v.from, to: v.to, timeframe: s.timeframe, atLiveEdge: S.atLiveEdge(s, E.extent(engine)) });
     }
+    const si = E.sinceInfo(engine);
+    const sk = si ? si.time + '|' + si.to + '|' + si.high + '|' + si.low + '|' + si.candles + '|' + si.volume : '';
+    if (sk !== lastSince) { lastSince = sk; emit('since', si); }
     const h = scene?.hover ?? null;
     const hk = h ? h.time + '|' + h.x + '|' + h.y + '|' + h.candle?.close : '';
     if (hk !== lastHover) {
@@ -200,8 +207,16 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
     if (pointers.size) { velocity = 0; pinchDist = 0; return; }
     if (!moved && ev.type === 'pointerup') {
       velocity = 0;
-      if (inRect(scene?.liveButton ?? null, p.x, p.y)) api.goLive();
-      else { engine.state = S.setCrosshair(engine.state, p.x, p.y); invalidate(); }
+      if (inRect(scene?.sinceClose ?? null, p.x, p.y)) api.setAnchor(null);
+      else if (inRect(scene?.liveButton ?? null, p.x, p.y)) api.goLive();
+      else {
+        const plot = S.plotRect(engine.state);
+        if (p.x <= plot.w && p.y <= plot.h && engine.store.length) {
+          const tf = E.tfMs(engine);
+          const t = Math.floor(xToTime(p.x, engine.state.view, plot.x, plot.w) / tf) * tf;
+          // Tap a candle to measure from it; tap the same one again to stop.
+          api.setAnchor(engine.state.anchor !== null && Math.floor(engine.state.anchor / tf) * tf === t ? null : t);
+        } engine.state = S.setCrosshair(engine.state, p.x, p.y); invalidate(); }
       return;
     }
     // A flick keeps gliding; a drag that stopped before release does not.
@@ -305,6 +320,12 @@ export function createChart(container: HTMLElement, options?: DeepPartial<ChartO
       engine.state = S.goLive(engine.state, E.extent(engine));
       invalidate();
     },
+    setAnchor(time) {
+      if (destroyed) return;
+      E.setAnchor(engine, time);
+      invalidate();
+    },
+    getSince: () => E.sinceInfo(engine),
     getStats: () => ({
       stored: engine.store.length, cap: engine.store.cap, drawn: scene?.drawn ?? 0, drawMs, frames,
       outcomes: { ...engine.feed.counts }, evicted: engine.store.evicted,

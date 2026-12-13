@@ -1,6 +1,6 @@
 // The scene builder: state + visible data in, a flat list of drawing instructions out.
 // It never draws. A painter (canvas today, Flutter tomorrow) plays the list back.
-import type { Candle, ChartOptions, CrosshairInfo, Gap } from './types.ts';
+import type { Candle, ChartOptions, CrosshairInfo, Gap, SinceInfo } from './types.ts';
 import type { Columns } from './timeframe.ts';
 import { nearestIndex, visibleRange } from './timeframe.ts';
 import {
@@ -34,6 +34,8 @@ export interface SceneInput {
   liveClose?: number;
   /** True when the newest candle is on screen. */
   atLive: boolean;
+  /** "Since here" numbers, when a candle is chosen. */
+  since?: SinceInfo | null;
 }
 
 export interface Scene {
@@ -46,6 +48,8 @@ export interface Scene {
   axisWant: number;
   /** Where the "back to live" button is, if shown. */
   liveButton: Rect | null;
+  /** Where the "since here" panel's close mark is, if shown. */
+  sinceClose: Rect | null;
 }
 
 const REASON: Record<Gap['reason'], string> = {
@@ -59,7 +63,7 @@ export function buildScene(input: SceneInput): Scene {
   const c = o.colors, fs = o.fontSize;
   const cmds: Cmd[] = [];
   const p = plotRect(s);
-  const scene: Scene = { cmds, drawn: 0, price: null, hover: null, axisWant: s.axisW, liveButton: null };
+  const scene: Scene = { cmds, drawn: 0, price: null, hover: null, axisWant: s.axisW, liveButton: null, sinceClose: null };
   if (s.width <= 0 || s.height <= 0) return scene;
 
   const [start, end] = visibleRange(cols, tfMs, s.view.from, s.view.to);
@@ -105,6 +109,20 @@ export function buildScene(input: SceneInput): Scene {
     const Y = (v: number) => priceToY(v, price, p.y, p.h);
     const cw = (tfMs / (s.view.to - s.view.from)) * p.w;
     const lo = Math.max(1, start), hi = Math.min(n, end + 1);
+
+    // ---- since here: tint from the chosen candle to now, and mark its starting price ----
+    const si = input.since;
+    if (si) {
+      const ax = X(Math.floor(si.time / tfMs) * tfMs);
+      const bx = X(cols.time[last]! + tfMs);
+      if (bx > p.x && ax < p.x + p.w) {
+        const x1 = Math.max(p.x, ax), x2 = Math.min(p.x + p.w, bx);
+        cmds.push({ k: 'rect', x: x1, y: p.y, w: x2 - x1, h: p.h, fill: c.sinceFill });
+        const y = Y(si.from);
+        cmds.push({ k: 'line', x1, y1: y, x2, y2: y, color: c.accent, width: 1, dash: [1, 3] });
+      }
+      if (ax >= p.x && ax <= p.x + p.w) cmds.push({ k: 'line', x1: ax, y1: p.y, x2: ax, y2: p.y + p.h, color: c.accent, width: 1 });
+    }
 
     // ---- honest gaps: missing time is shown as a marked band, never joined ----
     for (let i = lo; i < hi; i++) {
@@ -231,6 +249,45 @@ export function buildScene(input: SceneInput): Scene {
     cmds.push({ k: 'text', text: change, x, y, color: col, size: fs, align: 'left', baseline: 'top' });
   }
 
+  // ---- since here: the numbers, kept on the chart ----
+  const si = input.since;
+  if (si && n) {
+    const d = Math.max(decimals, Math.min(2, decimalsForPrice(si.to)));
+    const up = si.change >= 0, col = up ? c.up : c.down, sign = up ? '+' : '\u2212';
+    const head = 'Since ' + formatDateTime(si.time, input.tzOffsetMs, true) + ' \u00b7 ' + formatDuration(si.durationMs);
+    const big = sign + Math.abs(si.changePct).toFixed(2) + '%';
+    const abs = sign + formatPrice(Math.abs(si.change), d);
+    const rows: [string, string][] = [
+      ['High', formatPrice(si.high, d)], ['Low', formatPrice(si.low, d)], ['Average', formatPrice(si.average, d)],
+    ];
+    if (si.volume > 0) rows.push(['Volume', compact(si.volume)]);
+    const note = si.gaps ? 'Includes ' + si.gaps + (si.gaps === 1 ? ' gap, ' : ' gaps, ') + formatDuration(si.missingMs) + ' missing' : '';
+    const pad = 10, lh = fs + 6, bigSize = fs + 6;
+    let w = Math.max(measure(head, fs), measure(big, bigSize, true) + 8 + measure(abs, fs), note ? measure(note, fs) : 0);
+    for (const [k, v] of rows) w = Math.max(w, measure(k, fs) + 16 + measure(v, fs));
+    w = Math.min(w + pad * 2 + 18, p.w - 16);
+    const h = pad * 2 + lh + bigSize + 8 + rows.length * lh + (note ? lh : 0);
+    const bx = p.x + 8, by = p.y + 10 + (fs + 6) * (p.w < 420 ? 2 : 1) + 6;
+    if (by + h < p.y + p.h) {
+      cmds.push({ k: 'rect', x: bx, y: by, w, h, fill: c.panel });
+      cmds.push({ k: 'rect', x: bx, y: by, w: 2, h, fill: c.accent });
+      let y = by + pad;
+      cmds.push({ k: 'text', text: head, x: bx + pad, y, color: c.text, size: fs, align: 'left', baseline: 'top' });
+      cmds.push({ k: 'text', text: '\u00d7', x: bx + w - pad, y: y - 2, color: c.text, size: fs + 4, align: 'right', baseline: 'top' });
+      scene.sinceClose = { x: bx + w - 34, y: by, w: 34, h: 34 };
+      y += lh;
+      cmds.push({ k: 'text', text: big, x: bx + pad, y, color: col, size: bigSize, align: 'left', baseline: 'top', bold: true });
+      cmds.push({ k: 'text', text: abs, x: bx + pad + measure(big, bigSize, true) + 8, y: y + 5, color: col, size: fs, align: 'left', baseline: 'top' });
+      y += bigSize + 8;
+      for (const [k, v] of rows) {
+        cmds.push({ k: 'text', text: k, x: bx + pad, y, color: c.text, size: fs, align: 'left', baseline: 'top' });
+        cmds.push({ k: 'text', text: v, x: bx + w - pad, y, color: c.labelText, size: fs, align: 'right', baseline: 'top' });
+        y += lh;
+      }
+      if (note) cmds.push({ k: 'text', text: note, x: bx + pad, y, color: c.gap, size: fs, align: 'left', baseline: 'top' });
+    }
+  }
+
   // ---- "back to live" button ----
   if (n && !input.atLive) {
     const label = 'Back to live \u203a';
@@ -249,4 +306,12 @@ function candleOf(cols: Columns, i: number): Candle {
 
 export function inRect(r: Rect | null, x: number, y: number): boolean {
   return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+}
+
+function compact(v: number): string {
+  const a = Math.abs(v);
+  if (a >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+  if (a >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+  if (a >= 1e3) return (v / 1e3).toFixed(2) + 'K';
+  return v.toFixed(a >= 100 ? 0 : 2);
 }
