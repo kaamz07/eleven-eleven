@@ -84,28 +84,42 @@ function exercise(page: FakePage, chart: Chart, container: unknown, round: numbe
   page.runFrames(2);
 
   // Pointer: hover, then drag and let go fast so the chart keeps gliding.
-  const at = (x: number, y: number, more: Record<string, unknown> = {}) => ({ clientX: x, clientY: y, ...more });
-  for (const type of ['pointerenter', 'mouseenter']) send(page, type, at(300, 150));
-  for (const type of ['pointermove', 'mousemove']) send(page, type, at(300, 150));
-  for (const type of ['pointerdown', 'mousedown']) send(page, type, at(300, 150, { buttons: 1 }));
-  for (let x = 300; x <= 420; x += 40) {
-    for (const type of ['pointermove', 'mousemove']) send(page, type, at(x, 150, { buttons: 1, movementX: 40 }));
-  }
+  let clock = round * 1000;
+  const at = (x: number, y: number, more: Record<string, unknown> = {}) => ({
+    clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', button: 0, timeStamp: (clock += 8), ...more,
+  });
+  send(page, 'pointermove', at(300, 150));
+  send(page, 'pointerdown', at(300, 150, { buttons: 1 }));
+  for (let x = 300; x <= 420; x += 40) send(page, 'pointermove', at(x, 150, { buttons: 1 }));
   // Every other round the chart is destroyed in the middle of the drag, with the button still down.
-  if (round % 2 === 0) for (const type of ['pointerup', 'mouseup']) send(page, type, at(420, 150));
+  if (round % 2 === 0) send(page, 'pointerup', at(420, 150));
+  // Every third round: two fingers pinch, and one of them is still down at destroy.
+  if (round % 3 === 0) {
+    const finger = (id: number, x: number) => at(x, 150, { pointerId: id, pointerType: 'touch' });
+    send(page, 'pointerdown', finger(11, 200));
+    send(page, 'pointerdown', finger(12, 400));
+    send(page, 'pointermove', finger(11, 240));
+    send(page, 'pointermove', finger(12, 360));
+    send(page, 'pointerup', finger(12, 360));
+  }
+  send(page, 'dblclick', at(300, 150));
   send(page, 'wheel', at(300, 150, { deltaY: -120 }));
   send(page, 'keydown', { key: 'ArrowLeft' });
-  page.runFrames(1); // leave a glide, a redraw or a timer in flight on purpose
+  page.runFrames(1);
+  send(page, 'pointermove', at(310, 160, { pointerId: 2 })); // leave a redraw waiting on purpose
 
   if (round % 3 === 0) offStatus();
 }
 
-function cycle(page: FakePage, round: number): void {
+/** One round. Returns what the chart was holding just before it was destroyed. */
+function cycle(page: FakePage, round: number): Held {
   const container = page.container();
   const chart = createChart(container);
   exercise(page, chart, container, round);
+  const live = page.held();
   chart.destroy();
   container.remove();
+  return live;
 }
 
 function explain(page: FakePage, before: Held, after: Held): string {
@@ -149,6 +163,12 @@ test(`creating and destroying the chart ${ROUNDS} times gives everything back`, 
   const page = installFakePage();
   try {
     const clean = page.held();
+    // First prove the check is not empty: a living chart must be holding things for destroy to give back.
+    const live = cycle(page, 0);
+    assert.ok(live.listeners >= 5, `a living chart should hold listeners, saw ${live.listeners}`);
+    assert.ok(live.observed >= 1, 'a living chart should be watching its container for size changes');
+    assert.ok(live.frames >= 1, 'a living chart should have a redraw waiting');
+    assert.ok(live.nodes > clean.nodes, 'a living chart should have added its canvas to the page');
     for (let i = 0; i < WARM_UP; i++) cycle(page, i);
     assert.deepEqual(page.held(), clean, explain(page, clean, page.held()));
     const heapBefore = settledHeap();

@@ -9,6 +9,6 @@ Small proofs that the chart drops into a page without a framework. After `npm ru
 | `iframe.html` + `iframe-inner.html` | The chart running inside an embedded frame that can be resized, removed and put back. |
 | `index.html` | A short page linking to the three examples. |
 
-Every example uses sample data: a made-up random walk that is the same on every load, labelled as such on the page. Each one also sends one live price a second through `chart.update` to prove the live path.
+Every example loads real BTC/USD one-minute candles from the project's relay (no key needed) and passes each live price to `chart.update`. If the relay cannot be reached, the page says so and falls back to sample data: a made-up random walk that is the same on every load, with one made-up price a second.
 
 To try them locally: `npm run dev`, then open `http://localhost:5173/examples/`.
