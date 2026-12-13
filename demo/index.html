@@ -7,69 +7,110 @@
 <title>Eleven Eleven: a lean real-time chart</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./style.css">
+<script>
+  // Pick the theme before the first paint: the saved choice, or else the device setting.
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('eleven-theme'); } catch (e) {}
+    if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
 </head>
 <body>
 <main id="app">
-  <header class="bar top">
-    <h1 class="brand">Eleven Eleven</h1>
-    <div class="seg" id="symbols" role="group" aria-label="Symbol"></div>
-    <div class="seg" id="timeframes" role="group" aria-label="Candle length"></div>
-    <div class="seg" id="types" role="group" aria-label="Chart type"></div>
+  <h1 class="sr">Eleven Eleven: a lean real-time chart</h1>
+
+  <div class="chart-wrap" id="chart-wrap"><div id="chart"></div></div>
+
+  <header class="head" id="head">
+    <div class="pills" id="symbols" role="group" aria-label="Symbol"></div>
+    <p class="price" id="price"><span class="sr" id="price-text"></span><span class="digits" id="price-digits" aria-hidden="true">&nbsp;</span></p>
+    <p class="change" id="change">&nbsp;</p>
     <p class="status" id="status" role="status" aria-live="polite">
-      <span class="dot" id="status-dot"></span>
+      <span class="dot"></span>
       <span id="status-text">Connecting</span>
-      <span class="price" id="status-price"></span>
     </p>
   </header>
 
-  <div class="notice" id="notice" hidden>
-    <span id="notice-text"></span>
-    <button type="button" class="btn accent" id="notice-reload">Reload real data</button>
+  <div class="tools" id="tools">
+    <div class="pills" id="timeframes" role="group" aria-label="Candle length"></div>
+    <div class="pills icons" id="types" role="group" aria-label="Chart type"></div>
   </div>
 
-  <div class="stage">
-    <div class="chart-wrap" id="chart-wrap">
-      <div id="chart"></div>
-      <p class="tip" id="tip">Tap a candle to measure from there to now.</p>
-    </div>
-
-    <aside class="panel" id="panel" hidden aria-label="Stress tests">
+  <aside class="sheet" id="panel" hidden aria-label="Stress tests">
+    <div class="sheet-head">
       <h2>Stress tests</h2>
-      <p class="hint">These buttons send <strong>made-up test events</strong> into the chart to prove it copes. The prices on the chart are real until you press one. "Reload real data" puts a clean chart back.</p>
-      <div class="tests" id="tests">
-        <button type="button" class="btn" data-test="duplicates" title="Sends the latest real price again, 50 times">Send duplicates</button>
-        <button type="button" class="btn" data-test="late" title="Sends 20 test prices stamped 1 to 20 minutes ago, and one stamped 60 days ago">Send late prices</button>
-        <button type="button" class="btn" data-test="drop" title="Closes the live connection, waits 20 seconds, reconnects and fills the hole from the server">Drop connection for 20 s</button>
-        <button type="button" class="btn" data-test="skip" title="Sends one test price stamped 6 minutes ahead, leaving 5 empty minutes">Skip 5 minutes</button>
-        <button type="button" class="btn" data-test="burst" title="Adds test prices at 10 times the current live rate, for 10 seconds">10x rate for 10 s</button>
-        <button type="button" class="btn" data-test="resize" title="Changes the chart's size on every frame for 3 seconds">Resize rapidly</button>
-        <button type="button" class="btn" data-test="timeframes" title="Switches candle length about 16 times a second for 3 seconds">Switch timeframes rapidly</button>
-        <button type="button" class="btn" data-test="recreate" title="Removes the chart and builds a new one, 10 times, then reloads real data">Destroy and recreate</button>
-      </div>
-      <p class="log" id="test-log" role="status" aria-live="polite">Nothing sent yet.</p>
+      <button type="button" class="close" id="panel-close" aria-label="Close stress tests">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <p class="hint">These buttons send <strong>made-up test events</strong> into the chart to prove it copes. The prices on the chart are real until you press one. "Reload real data" puts a clean chart back.</p>
+    <div class="tests" id="tests">
+      <button type="button" class="btn" data-test="duplicates" title="Sends the latest real price again, 50 times">Send duplicates</button>
+      <button type="button" class="btn" data-test="late" title="Sends 20 test prices stamped 1 to 20 minutes ago, and one stamped 60 days ago">Send late prices</button>
+      <button type="button" class="btn" data-test="drop" title="Closes the live connection, waits 20 seconds, reconnects and fills the hole from the server">Drop connection for 20 s</button>
+      <button type="button" class="btn" data-test="skip" title="Sends one test price stamped 6 minutes ahead, leaving 5 empty minutes">Skip 5 minutes</button>
+      <button type="button" class="btn" data-test="burst" title="Adds test prices at 10 times the current live rate, for 10 seconds">10x rate for 10 s</button>
+      <button type="button" class="btn" data-test="resize" title="Changes the chart's size on every frame for 3 seconds">Resize rapidly</button>
+      <button type="button" class="btn" data-test="timeframes" title="Switches candle length about 16 times a second for 3 seconds">Switch timeframes rapidly</button>
+      <button type="button" class="btn" data-test="recreate" title="Removes the chart and builds a new one, 10 times, then reloads real data">Destroy and recreate</button>
+    </div>
+    <p class="log" id="test-log" role="status" aria-live="polite">Nothing sent yet.</p>
 
-      <h3>What the update rules did</h3>
-      <table class="counts" id="counts">
-        <thead><tr><th scope="col">Result</th><th scope="col">Real</th><th scope="col">Test</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <button type="button" class="btn accent wide" id="reload">Reload real data</button>
-    </aside>
+    <h3>What the update rules did</h3>
+    <table class="counts" id="counts">
+      <thead><tr><th scope="col">Result</th><th scope="col">Real</th><th scope="col">Test</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <button type="button" class="btn accent wide" id="reload">Reload real data</button>
+  </aside>
+
+  <div class="stack" id="stack">
+    <p class="toast" id="tip" hidden>Tap a candle to measure from there to now.</p>
+    <div class="toast notice" id="notice" hidden>
+      <span id="notice-text"></span>
+      <button type="button" class="link" id="notice-reload">Reload real data</button>
+    </div>
+    <!-- The news helper fills this strip. It stays hidden and empty until then. -->
+    <div id="news-strip" hidden></div>
   </div>
 
-  <footer class="bar bottom">
-    <dl class="readout" aria-label="Chart performance">
-      <div><dt>Frames / s</dt><dd id="r-fps">–</dd></div>
-      <div><dt>Draw time</dt><dd id="r-draw">–</dd></div>
-      <div><dt>In memory</dt><dd id="r-stored">–</dd></div>
-      <div><dt>Drawn</dt><dd id="r-drawn">–</dd></div>
-    </dl>
-    <nav class="links" aria-label="More">
-      <a href="https://github.com/kaamz07/eleven-eleven">GitHub</a>
-      <a href="./examples/">Examples</a>
-    </nav>
-    <button type="button" class="btn" id="panel-toggle" aria-expanded="false" aria-controls="panel">Stress tests</button>
-  </footer>
+  <p class="readout" id="readout" aria-label="Chart performance"></p>
+
+  <nav class="dock" id="dock" aria-label="Actions">
+    <button type="button" id="since-toggle" aria-pressed="false" aria-label="Since here" data-tip="Since here">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M20 5v14M7.5 12h9M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"/></svg>
+    </button>
+    <button type="button" id="news-toggle" aria-pressed="false" aria-label="News" data-tip="News" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9.5h8M8 12.5h8M8 15.5h4.5"/></svg>
+    </button>
+    <button type="button" id="panel-toggle" aria-expanded="false" aria-controls="panel" aria-label="Stress tests" data-tip="Stress tests">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 4.5 13 2.5-6.5H21"/></svg>
+    </button>
+    <button type="button" id="theme-toggle" aria-label="Switch to light theme" data-tip="Light or dark">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path class="fill" d="M12 4a8 8 0 0 0 0 16z"/></svg>
+    </button>
+    <span class="keys" id="keys">
+      <button type="button" id="keys-toggle" aria-expanded="false" aria-controls="keys-list" aria-label="Keyboard shortcuts">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 9.3a2.9 2.9 0 1 1 4.2 2.6c-.9.5-1.4 1.1-1.4 2.1"/><path d="M12 17.4v.1"/></svg>
+      </button>
+      <dl class="pop" id="keys-list">
+        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move along the candles</dd></div>
+        <div><dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom in and out</dd></div>
+        <div><dt><kbd>Enter</kbd></dt><dd>Measure from this candle</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Clear the measure</dd></div>
+        <div><dt><kbd>L</kbd></dt><dd>Jump to the live price</dd></div>
+      </dl>
+    </span>
+    <span class="sep" aria-hidden="true"></span>
+    <a href="https://github.com/kaamz07/eleven-eleven" aria-label="GitHub" data-tip="GitHub">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M15 7l5 5-5 5"/></svg>
+    </a>
+    <a href="./examples/" aria-label="Examples" data-tip="Examples">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.5"/></svg>
+    </a>
+  </nav>
 </main>
 <script type="module" src="./demo/main.js"></script>
 </body>

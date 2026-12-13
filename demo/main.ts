@@ -11,9 +11,16 @@ type Source = 'real' | 'test';
 
 const MINUTE = 60_000;
 const TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
-const TYPES: { id: ChartType; label: string }[] = [
-  { id: 'candles', label: 'Candles' }, { id: 'line', label: 'Line' }, { id: 'area', label: 'Area' },
+const icon = (paths: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+const TYPES: { id: ChartType; label: string; icon: string }[] = [
+  { id: 'candles', label: 'Candles', icon: icon('<path d="M8 3.5v3M8 15.5v5M16 3.5v5M16 17.5v3"/><rect x="5.5" y="6.5" width="5" height="9" rx="1"/><rect x="13.5" y="8.5" width="5" height="9" rx="1"/>') },
+  { id: 'line', label: 'Line', icon: icon('<path d="M3.5 16.5 9 10l4.5 4 7-8"/>') },
+  { id: 'area', label: 'Area', icon: icon('<path d="M3.5 15 9 9l4.5 4 7-7.5"/><path class="fill" opacity="0.35" d="M3.5 15 9 9l4.5 4 7-7.5V20h-17z"/>') },
 ];
+const CANDLE_NAME: Record<Timeframe, string> = {
+  '1m': '1 minute', '5m': '5 minute', '15m': '15 minute', '1h': '1 hour', '4h': '4 hour', '1d': '1 day',
+};
+const DAY = 24 * 60 * MINUTE;
 /** How many one-minute candles to have loaded before a timeframe looks right. */
 const DEPTH: Record<Timeframe, number> = { '1m': 2000, '5m': 2000, '15m': 5000, '1h': 10000, '4h': 20000, '1d': 20000 };
 /** The price source publishes a finished minute roughly this long after it ends. */
@@ -31,12 +38,22 @@ const OUTCOMES: { id: UpdateOutcome; label: string }[] = [
 const STATUS_TEXT: Record<FeedStatus, string> = {
   connecting: 'Connecting', live: 'Live', delayed: 'Delayed', reconnecting: 'Reconnecting', offline: 'Offline',
 };
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const chartEl = $('chart');
 const statusEl = $('status');
 const statusText = $('status-text');
-const statusPrice = $('status-price');
+const app = $('app');
+const head = $('head');
+const priceEl = $('price');
+const priceText = $('price-text');
+const priceDigits = $('price-digits');
+const changeEl = $('change');
+const readoutEl = $('readout');
+const sinceToggle = $<HTMLButtonElement>('since-toggle');
+const themeToggle = $<HTMLButtonElement>('theme-toggle');
+const keysToggle = $<HTMLButtonElement>('keys-toggle');
 const notice = $('notice');
 const noticeText = $('notice-text');
 const panel = $('panel');
@@ -46,6 +63,7 @@ const tip = $('tip');
 const countsBody = document.querySelector('#counts tbody') as HTMLElement;
 
 const feed = createFeed({ relayUrl: RELAY_URL });
+let theme: 'light' | 'dark' = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 let symbol: string = DEFAULT_SYMBOL;
 let timeframe: Timeframe = '1m';
 let chartType: ChartType = 'candles';
@@ -83,9 +101,21 @@ function mountChart(): void {
   offView = chart.on('view', (v) => {
     if (oldest !== undefined && v.from < oldest + (v.to - v.from) * 0.25) void loadOlder(2000);
   });
-  // The hint has done its job once a candle has been picked.
-  offSince = chart.on('since', (info) => { if (info) tip.hidden = true; });
+  // Once a candle is picked the hint has done its job, and the dock button shows the measure is on.
+  offSince = chart.on('since', (info) => {
+    if (info) tip.hidden = true;
+    sinceToggle.setAttribute('aria-pressed', String(!!info || !tip.hidden));
+    sinceToggle.dataset.tip = info ? 'Clear the measure' : 'Since here';
+  });
+  styleChart();
   chart.update({ type: 'status', status: feedStatus });
+}
+
+/** Page settings the chart follows: the theme, and room at the top for the price shown over it. */
+function styleChart(): void {
+  const options = { theme, topInset: Math.round(head.offsetTop + head.offsetHeight + 8) };
+  // `theme` and `topInset` are newer than this page's copy of the library's types.
+  chart.setOptions(options as unknown as Parameters<Chart['setOptions']>[0]);
 }
 
 function apply(event: UpdateEvent, source: Source, tally?: Partial<Record<UpdateOutcome, number>>): UpdateResult {
@@ -239,41 +269,98 @@ feed.onStatus((s) => {
 
 // ---------- controls ----------
 
-function segment<T extends string>(host: HTMLElement, items: { id: T; label: string }[], current: () => T, pick: (id: T) => void): () => void {
+/** A group of pill buttons with one highlight that glides to the chosen button. */
+function pills<T extends string>(host: HTMLElement, items: { id: T; label: string; icon?: string }[], current: () => T, pick: (id: T) => void): void {
+  const glide = document.createElement('span');
+  glide.className = 'glide still';
+  host.appendChild(glide);
   const buttons = items.map((it) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = it.label;
+    if (it.icon) { b.innerHTML = it.icon; b.setAttribute('aria-label', it.label); b.title = it.label; } else b.textContent = it.label;
     b.addEventListener('click', () => { pick(it.id); sync(); });
     host.appendChild(b);
     return b;
   });
-  const sync = (): void => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(items[i].id === current())));
+  const sync = (): void => {
+    buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(items[i].id === current())));
+    const on = buttons[items.findIndex((it) => it.id === current())];
+    if (!on) return;
+    glide.style.width = `${on.offsetWidth}px`;
+    glide.style.transform = `translateX(${on.offsetLeft}px)`;
+  };
   sync();
-  return sync;
+  requestAnimationFrame(() => glide.classList.remove('still')); // placed without sliding the first time
+  // Button sizes change with the window (phone layout) and once fonts settle: re-place without sliding.
+  new ResizeObserver(() => {
+    glide.classList.add('still');
+    sync();
+    requestAnimationFrame(() => glide.classList.remove('still'));
+  }).observe(host);
 }
 
-segment($('symbols'), SYMBOLS.map((s) => ({ id: s as string, label: s })), () => symbol, (s) => {
+pills($('symbols'), SYMBOLS.map((s) => ({ id: s as string, label: s })), () => symbol, (s) => {
   if (s === symbol) return;
   symbol = s;
   chart.setHistory([]);
   void loadReal();
 });
-segment($('timeframes'), TIMEFRAMES.map((t) => ({ id: t, label: t })), () => timeframe, (t) => {
+pills($('timeframes'), TIMEFRAMES.map((t) => ({ id: t, label: t })), () => timeframe, (t) => {
   timeframe = t;
   chart.setTimeframe(t);
+  renderStatus();
   void ensureDepth();
 });
-segment($('types'), TYPES, () => chartType, (t) => {
+pills($('types'), TYPES, () => chartType, (t) => {
   chartType = t;
   chart.setOptions({ type: t });
 });
 
-panelToggle.addEventListener('click', () => {
-  panel.hidden = !panel.hidden;
-  panelToggle.setAttribute('aria-expanded', String(!panel.hidden));
+// The stress tests open as a sheet. On a phone the chart shrinks to the space above it.
+let closing = 0;
+function showPanel(open: boolean): void {
+  clearTimeout(closing);
+  panelToggle.setAttribute('aria-expanded', String(open));
+  app.classList.toggle('sheet-open', open);
+  if (open) {
+    panel.classList.remove('leaving');
+    panel.hidden = false;
+  } else if (!panel.hidden) {
+    panel.classList.add('leaving');
+    closing = window.setTimeout(() => { panel.hidden = true; panel.classList.remove('leaving'); }, calm.matches ? 0 : 160);
+  }
   chart.resize();
+}
+panelToggle.addEventListener('click', () => showPanel(panelToggle.getAttribute('aria-expanded') !== 'true'));
+$('panel-close').addEventListener('click', () => showPanel(false));
+
+// Since here: the button shows the hint; once a candle is picked, the same button clears the measure.
+sinceToggle.addEventListener('click', () => {
+  if (chart.getSince()) { chart.setAnchor(null); tip.hidden = true; }
+  else tip.hidden = !tip.hidden;
+  sinceToggle.setAttribute('aria-pressed', String(!tip.hidden));
 });
+
+// Light or dark: remembered on this device, otherwise the device's own setting.
+function renderTheme(): void {
+  document.documentElement.dataset.theme = theme;
+  themeToggle.setAttribute('aria-label', theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b0d10' : '#ffffff');
+}
+themeToggle.addEventListener('click', () => {
+  theme = theme === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('eleven-theme', theme); } catch { /* private mode: the choice lasts for this visit only */ }
+  renderTheme();
+  styleChart();
+});
+renderTheme();
+
+// Keyboard shortcuts list: opens on hover or focus, and on a click for good measure.
+keysToggle.addEventListener('click', () => keysToggle.setAttribute('aria-expanded', String(keysToggle.getAttribute('aria-expanded') !== 'true')));
+keysToggle.addEventListener('blur', () => keysToggle.setAttribute('aria-expanded', 'false'));
+
+new ResizeObserver(() => { if (chart) styleChart(); }).observe(head);
+
 $('reload').addEventListener('click', reloadReal);
 $('notice-reload').addEventListener('click', reloadReal);
 
@@ -438,11 +525,87 @@ function renderStatus(): void {
   let text = STATUS_TEXT[feedStatus];
   if (historyError) text = historyError;
   else if (feedStatus === 'reconnecting' && dropUntil > Date.now()) text = `Reconnecting in ${Math.ceil((dropUntil - Date.now()) / 1000)} s (test)`;
-  else if (feedStatus === 'delayed' && lastTickAt) text = `Delayed: no new price for ${Math.round((Date.now() - lastTickAt) / 1000)} s`;
+  else if (feedStatus === 'delayed' && lastTickAt) text = `Delayed · no new price for ${Math.round((Date.now() - lastTickAt) / 1000)} s`;
   else if (!ready && feedStatus === 'live') text = 'Loading history';
+  else if (feedStatus === 'live') text = `Live · ${CANDLE_NAME[timeframe]} candles`;
   if (statusText.textContent !== text) statusText.textContent = text;
-  const price = lastTick ? lastTick.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
-  if (statusPrice.textContent !== price) statusPrice.textContent = price;
+  renderPrice();
+}
+
+// ---------- the big price ----------
+
+const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let shownPrice = '';
+let shownValue = 0;
+let tint = 0;
+
+/** Show the newest real price. Only the digits that changed roll: up when the price rose, down when it fell. */
+function renderPrice(): void {
+  const text = lastTick ? money.format(lastTick.price) : '';
+  if (text === shownPrice) return;
+  const value = lastTick ? lastTick.price : 0;
+  const rose = value >= shownValue;
+  const roll = !calm.matches && shownPrice !== '' && text !== '' && !document.hidden;
+  priceText.textContent = text;
+  if (text.length !== shownPrice.length || !priceDigits.firstElementChild) {
+    // A different number of characters (or the first price): lay the slots out afresh.
+    priceDigits.textContent = '';
+    for (const ch of text) priceDigits.appendChild(slot(ch));
+    if (!text) priceDigits.textContent = '\u00a0';
+  } else {
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] !== shownPrice[i]) change(priceDigits.children[i] as HTMLElement, text[i], roll, rose);
+    }
+  }
+  if (roll) {
+    priceEl.classList.remove('up', 'down');
+    priceEl.classList.add(rose ? 'up' : 'down');
+    clearTimeout(tint);
+    tint = window.setTimeout(() => priceEl.classList.remove('up', 'down'), 250);
+  }
+  shownPrice = text;
+  shownValue = value;
+  renderChange();
+}
+function slot(ch: string): HTMLElement {
+  const el = document.createElement('span');
+  el.className = 'digit';
+  const now = document.createElement('span');
+  now.textContent = ch;
+  el.appendChild(now);
+  return el;
+}
+function change(el: HTMLElement, ch: string, roll: boolean, rose: boolean): void {
+  while (el.children.length > 1) el.lastElementChild!.remove(); // a roll still under way: drop it
+  const now = el.firstElementChild as HTMLElement;
+  if (!roll) { now.textContent = ch; return; }
+  const out = document.createElement('span');
+  out.className = 'out';
+  out.textContent = now.textContent;
+  now.textContent = ch;
+  el.appendChild(out);
+  const to = rose ? '-100%' : '100%', from = rose ? '100%' : '-100%';
+  const timing = { duration: 250, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
+  now.animate([{ transform: `translateY(${from})` }, { transform: 'translateY(0)' }], timing);
+  out.animate([{ transform: 'translateY(0)' }, { transform: `translateY(${to})` }], timing).onfinish = () => out.remove();
+}
+
+/** The change line: the newest real price against the price 24 hours earlier, from the loaded history. */
+function renderChange(): void {
+  let then: Candle | undefined;
+  if (lastTick && seed.length) {
+    const cutoff = lastTick.time - DAY;
+    let lo = 0, hi = seed.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (seed[mid].time <= cutoff) lo = mid; else hi = mid - 1; }
+    if (seed[lo].time <= cutoff && cutoff - seed[lo].time < 30 * MINUTE) then = seed[lo];
+  }
+  if (!lastTick || !then) { changeEl.className = 'change'; changeEl.textContent = '\u00a0'; return; }
+  const by = lastTick.price - then.close;
+  const pct = (by / then.close) * 100;
+  const sign = by > 0 ? '+' : by < 0 ? '\u2212' : '';
+  changeEl.className = `change ${by >= 0 ? 'up' : 'down'}`;
+  const html = `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1.5 9.5 8.5h-9z"/></svg><b>${sign}${Math.abs(pct).toFixed(2)}%</b><span>${sign}${money.format(Math.abs(by))} in the past 24 hours</span>`;
+  if (changeEl.innerHTML !== html) changeEl.innerHTML = html;
 }
 
 const countCells = OUTCOMES.map((o) => {
@@ -463,24 +626,19 @@ function renderCounts(): void {
   }
   notice.hidden = testEvents === 0;
   if (testEvents) noticeText.textContent = `The chart now includes ${nf.format(testEvents)} made-up test ${testEvents === 1 ? 'event' : 'events'}.`;
-  const wasHidden = noticeShown !== !notice.hidden;
-  noticeShown = !notice.hidden;
-  if (wasHidden) chart.resize();
 }
-let noticeShown = false;
 
-const readout = { fps: $('r-fps'), draw: $('r-draw'), stored: $('r-stored'), drawn: $('r-drawn') };
 let lastFrames = 0, lastReadAt = performance.now();
 function renderReadout(): void {
   const s = chart.getStats();
   const now = performance.now();
   // Frames drawn per second. Zero while nothing changes, because the chart then does no work.
-  const fps = ((s.frames - lastFrames) * 1000) / Math.max(1, now - lastReadAt);
+  const fps = Math.max(0, Math.round(((s.frames - lastFrames) * 1000) / Math.max(1, now - lastReadAt)));
   lastFrames = s.frames; lastReadAt = now;
-  readout.fps.textContent = String(Math.max(0, Math.round(fps)));
-  readout.draw.textContent = `${s.drawMs.toFixed(1)} ms`;
-  readout.stored.textContent = nf.format(s.stored);
-  readout.drawn.textContent = nf.format(s.drawn);
+  const draw = `${s.drawMs.toFixed(1)} ms draw / ${fps} fps`;
+  const html = `<span class="long">${draw} · ${nf.format(s.stored)} in memory · ${nf.format(s.drawn)} drawn</span>`
+    + `<span class="short">${s.drawMs.toFixed(1)} ms / ${fps} fps · ${nf.format(s.stored)}</span>`;
+  if (readoutEl.innerHTML !== html) readoutEl.innerHTML = html;
 }
 
 setInterval(() => {
