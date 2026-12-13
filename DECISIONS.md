@@ -103,4 +103,4 @@ A running log, in the order things happened. Each entry: the decision, the optio
   - **Symbols:** a searchable picker across crypto, forex, gold, stocks and ETFs. Markets that are shut say "Market closed" and show their last real candle; nothing is replayed or faked.
   - **MCP:** the relay also answers at `/mcp` as an MCP server (three read-only tools). Written by hand, about 110 lines, because the official kit would have been the project's first dependency for a handful of JSON messages.
 - Rejected: keeping indicator values in the store (a second thing to keep in sync on every late price); a separate agent implementation on the server (two answers that can drift); squeezing closed hours out of the time axis (a bigger change than the day allowed, and the gap is honest).
-- Gave up: about 1.8 KB more of the size budget (15.1 to 16.9 KB gzipped, limit 30).
+- Gave up: about 1.8 KB more of the size budget (15.1 to 17.0 KB gzipped, limit 30).

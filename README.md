@@ -1,6 +1,6 @@
 # Eleven Eleven
 
-A small real-time price chart, written from scratch. No framework, no chart library, zero runtime dependencies. 16.9 KB gzipped.
+A small real-time price chart, written from scratch. No framework, no chart library, zero runtime dependencies. 17.0 KB gzipped.
 
 **Live demo:** https://eleven-eleven-tau.vercel.app (real prices from Twelve Data: crypto, forex, gold, stocks and ETFs)
 **For AI agents:** https://eleven-eleven-feed.mohamedkamil2000.workers.dev/agent?symbol=BTC/USD (the chart as data)
@@ -195,7 +195,7 @@ npm run build     # prints the bundle size and fails over 30 KB gzipped
 | File | Raw | Gzipped |
 |---|---|---|
 | `dist/eleven-eleven.esm.js` | 43.7 KB | 16.7 KB |
-| `dist/eleven-eleven.js` (plain script) | 44.1 KB | 16.9 KB |
+| `dist/eleven-eleven.js` (plain script) | 44.2 KB | 17.0 KB |
 
 Budget: 30 KB gzipped.
 

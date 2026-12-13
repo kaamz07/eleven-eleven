@@ -96,7 +96,9 @@ export function buildScene(input: SceneInput): Scene {
   const target = fitPrice(cols, start, end);
   // A page heading over the top of the chart: fit prices below it, so candles never run under it.
   if (target && o.topInset > 0) {
-    const keep = Math.min(0.45, (o.topInset + fs + 16) / p.h);
+    // The readout under the heading wraps to two rows on a narrow chart, and indicators add one more.
+    const rows = (p.w < 420 ? 2 : 1) + (o.indicators.length ? 1 : 0);
+    const keep = Math.min(0.5, (o.topInset + rows * (fs + 6) + 10) / p.h);
     target.max = target.min + (target.max - target.min) / (1 - keep);
   }
   const price = target && input.price ? input.price : target;
