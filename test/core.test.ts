@@ -489,3 +489,13 @@ test('long labels are shortened to fit', () => {
   assert.ok(measure(t, 10) <= 100 && t.endsWith('\u2026'));
   assert.equal(truncate('Short', 100, 10, measure), 'Short');
 });
+
+test('a top inset keeps candles below the page heading', () => {
+  const e = engine(600);
+  e.options = { ...e.options, topInset: 120 };
+  const sc = E.scene(e, measure, 0);
+  const [a, b] = visibleRange(E.columns(e), MIN, e.state.view.from, e.state.view.to);
+  let hi = -Infinity;
+  for (let i = a; i < b; i++) hi = Math.max(hi, e.store.high[i]!);
+  assert.ok(priceToY(hi, sc.price!, 0, e.state.height - e.state.axisH) >= 120);
+});

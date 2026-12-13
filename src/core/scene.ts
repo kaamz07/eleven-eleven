@@ -88,6 +88,11 @@ export function buildScene(input: SceneInput): Scene {
   const liveClose = input.liveClose;
   const closeAt = (i: number) => (i === last && liveClose !== undefined ? liveClose : cols.close[i]!);
   const target = fitPrice(cols, start, end);
+  // A page heading over the top of the chart: fit prices below it, so candles never run under it.
+  if (target && o.topInset > 0) {
+    const keep = Math.min(0.45, (o.topInset + fs + 16) / p.h);
+    target.max = target.min + (target.max - target.min) / (1 - keep);
+  }
   const price = target && input.price ? input.price : target;
   scene.target = target;
   scene.price = price;
